@@ -31,10 +31,13 @@ import {
   Sparkles,
   RefreshCw,
   ExternalLink,
-  DollarSign
+  DollarSign,
+  ShieldAlert
 } from 'lucide-react';
+import { usePagePermission } from '../../utils/permissionUtils';
 
 export function PettyDashboardPage() {
+  const { canView, canEdit, canDelete } = usePagePermission('/petty-expenses/dashboard');
   const navigate = useNavigate();
 
   const [transactions, setTransactions] = useState([]);
@@ -127,6 +130,10 @@ export function PettyDashboardPage() {
   }, [filteredTransactions]);
 
   const handleDelete = (id) => {
+    if (!canDelete) {
+      alert('You do not have permission to delete entries.');
+      return;
+    }
     if (window.confirm('Are you sure you want to delete this ledger entry?')) {
       deleteTransaction(id);
     }
@@ -145,29 +152,33 @@ export function PettyDashboardPage() {
 
         {/* Action Buttons */}
         <div className="flex items-center gap-1.5 self-start sm:self-auto flex-wrap">
-          <button
-            onClick={() => setShowReceiptModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer"
-          >
-            <ArrowDownLeft className="w-3.5 h-3.5" />
-            <span>Amount Received</span>
-          </button>
+          {canEdit && (
+            <>
+              <button
+                onClick={() => setShowReceiptModal(true)}
+                className="flex items-center gap-1 px-2.5 py-1 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer"
+              >
+                <ArrowDownLeft className="w-3.5 h-3.5" />
+                <span>Amount Received</span>
+              </button>
 
-          <button
-            onClick={() => setShowExpenseModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer"
-          >
-            <ArrowUpRight className="w-3.5 h-3.5" />
-            <span>Record Expense</span>
-          </button>
+              <button
+                onClick={() => setShowExpenseModal(true)}
+                className="flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>Record Expense</span>
+              </button>
 
-          <button
-            onClick={() => setShowChequeModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold transition-all cursor-pointer"
-          >
-            <Landmark className="w-3.5 h-3.5 text-teal-500" />
-            <span>New Cheque</span>
-          </button>
+              <button
+                onClick={() => setShowChequeModal(true)}
+                className="flex items-center gap-1 px-2.5 py-1 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold transition-all cursor-pointer"
+              >
+                <Landmark className="w-3.5 h-3.5 text-teal-500" />
+                <span>New Cheque</span>
+              </button>
+            </>
+          )}
 
           <button
             onClick={loadData}
@@ -504,18 +515,20 @@ export function PettyDashboardPage() {
                         <div className="flex items-center justify-center space-x-1.5">
                           <button
                             onClick={() => setViewingVoucher(t)}
-                            className="p-1 rounded-lg text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            className="p-1 rounded-lg text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             title="View / Print Voucher Slip"
                           >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            onClick={() => handleDelete(t.id)}
-                            className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="Delete Entry"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              onClick={() => handleDelete(t.id)}
+                              className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                              title="Delete Entry"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

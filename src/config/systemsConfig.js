@@ -76,6 +76,7 @@ export const SYSTEMS_CONFIG = [
       { label: 'Unique Task', path: '/tasks/unique', icon: Sparkles },
       { label: 'Checklist Task', path: '/tasks/checklist', icon: ListTodo },
       { label: 'Delegation Task', path: '/tasks/delegation', icon: UserCheck },
+      { label: 'Admin Approval', path: '/checklist/admin-approval', icon: ShieldCheck },
     ]
   },
   {
@@ -104,30 +105,6 @@ export const SYSTEMS_CONFIG = [
       { label: 'Delivered', path: '/sales/delivered', icon: Package },
       { label: 'Payment Collection', path: '/sales/payment-collection', icon: CreditCard },
       { label: 'Order Closed', path: '/sales/closed', icon: Archive },
-    ]
-  },
-  {
-    id: 'master-system',
-    name: 'Master System',
-    shortName: 'Master System',
-    badge: 'Core Masters',
-    description: 'Centralized master data for Vendors, Products, Transporters, Users & TAT',
-    icon: Sliders,
-    color: 'rose',
-    gradient: 'from-rose-500 to-pink-600',
-    bgLight: 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400',
-    border: 'border-rose-200 dark:border-rose-800',
-    defaultPath: '/master-system/overview',
-    navItems: [
-      { label: 'Master Overview', path: '/master-system/overview', icon: LayoutDashboard },
-      { label: 'Our Company Details', path: '/master-system/company-details', icon: Building2 },
-      { label: 'Vendors Master', path: '/master-system/vendors', icon: Users2 },
-      { label: 'Product Master', path: '/master-system/products', icon: Package },
-      { label: 'Department Master', path: '/master-system/departments', icon: Building },
-      { label: 'User / Employee Master', path: '/master-system/users', icon: UserCheck },
-      { label: 'TAT Management', path: '/master-system/tat', icon: Clock },
-      { label: 'Working Day Calendar', path: '/master-system/working-calendar', icon: CalendarDays },
-      { label: 'Holidays Master', path: '/master-system/holidays', icon: Calendar },
     ]
   },
   {
@@ -336,6 +313,30 @@ export const SYSTEMS_CONFIG = [
       { label: 'Dashboard', path: '/inventory/dashboard', icon: LayoutDashboard },
       { label: 'In / Out', path: '/inventory/in-out', icon: ArrowLeftRight },
       { label: 'Indent', path: '/inventory/indent', icon: ShoppingCart },
+    ]
+  },
+  {
+    id: 'master-system',
+    name: 'Master System',
+    shortName: 'Master System',
+    badge: 'Core Masters',
+    description: 'Centralized master data for Vendors, Products, Transporters, Users & TAT',
+    icon: Sliders,
+    color: 'rose',
+    gradient: 'from-rose-500 to-pink-600',
+    bgLight: 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400',
+    border: 'border-rose-200 dark:border-rose-800',
+    defaultPath: '/master-system/overview',
+    navItems: [
+      { label: 'Master Overview', path: '/master-system/overview', icon: LayoutDashboard },
+      { label: 'Our Company Details', path: '/master-system/company-details', icon: Building2 },
+      { label: 'Vendors Master', path: '/master-system/vendors', icon: Users2 },
+      { label: 'Product Master', path: '/master-system/products', icon: Package },
+      { label: 'Department Master', path: '/master-system/departments', icon: Building },
+      { label: 'User / Employee Master', path: '/master-system/users', icon: UserCheck },
+      { label: 'TAT Management', path: '/master-system/tat', icon: Clock },
+      { label: 'Working Day Calendar', path: '/master-system/working-calendar', icon: CalendarDays },
+      { label: 'Holidays Master', path: '/master-system/holidays', icon: Calendar },
     ]
   }
 ];

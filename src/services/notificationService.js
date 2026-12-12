@@ -181,6 +181,71 @@ export function parseNotification(row, readIds = getStoredReadIds()) {
   };
 }
 
+/**
+ * Check if a notification is related to an Order
+ */
+export function isOrderNotification(item) {
+  if (!item) return false;
+  const type = (item.type || '').toLowerCase();
+  const title = (item.title || '').toLowerCase();
+  const content = (item.message || '').toLowerCase();
+  return (
+    type === 'order_received' ||
+    type === 'order' ||
+    Boolean(item.metadata?.order_number) ||
+    title.includes('order') ||
+    title.includes('po-') ||
+    title.includes('purchase order') ||
+    content.includes('purchase order')
+  );
+}
+
+/**
+ * Check if an item belongs to the Mail Center (All Mails, Orders, Sent, Draft)
+ */
+export function isMailItem(item) {
+  if (!item) return false;
+  if (isOrderNotification(item)) return true;
+  const type = (item.type || '').toLowerCase();
+  const status = (item.status || '').toLowerCase();
+
+  if (type === 'email' || type === 'support_query') return true;
+  if (item.raw?.message?.type === 'human' || item.raw?.message?.type === 'ai') return true;
+  if (item.metadata?.thread_id || item.metadata?.draft_id) return true;
+  if (item.is_email_sent && !type.startsWith('task') && !type.startsWith('leave')) return true;
+  if (status === 'draft' && !item.is_targeted && !type.startsWith('task')) return true;
+
+  return false;
+}
+
+/**
+ * Check if a notification is strictly a Module Notification
+ * (Tasks, Workflow, Leaves, Module updates, Session alerts, Internal Team Mentions)
+ */
+export function isModuleNotification(item) {
+  if (!item) return false;
+  if (isMailItem(item)) return false;
+  return true;
+}
+
+/**
+ * Check if a mail item is Sent
+ */
+export function isSentMail(item) {
+  if (!item) return false;
+  const status = (item.status || '').toLowerCase();
+  return status === 'sent' || Boolean(item.is_email_sent);
+}
+
+/**
+ * Check if a mail item is Draft
+ */
+export function isDraftMail(item) {
+  if (!item) return false;
+  const status = (item.status || '').toLowerCase();
+  return status === 'draft' && !item.is_email_sent;
+}
+
 function getStoredNotifications() {
   const stored = localStorage.getItem(LOCAL_NOTIFS_KEY);
   if (!stored) {
@@ -188,7 +253,14 @@ function getStoredNotifications() {
     return INITIAL_NOTIFICATIONS;
   }
   try {
-    return JSON.parse(stored);
+    const parsed = JSON.parse(stored);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      if (INITIAL_NOTIFICATIONS.length > 0) {
+        localStorage.setItem(LOCAL_NOTIFS_KEY, JSON.stringify(INITIAL_NOTIFICATIONS));
+        return INITIAL_NOTIFICATIONS;
+      }
+    }
+    return parsed;
   } catch (e) {
     return INITIAL_NOTIFICATIONS;
   }
@@ -199,6 +271,12 @@ function saveNotifications(notifs) {
 }
 
 export const notificationService = {
+  isOrderNotification,
+  isMailItem,
+  isModuleNotification,
+  isSentMail,
+  isDraftMail,
+
   /**
    * Fetch notifications from Supabase `notifications` table or local storage
    */
@@ -523,6 +601,34 @@ export const notificationService = {
     all.unshift(newNotif);
     saveNotifications(all);
     return parseNotification(newNotif);
+  },
+
+  /**
+   * Send or Draft an Email / Order communication
+   */
+  async sendMail({
+    toEmail,
+    senderEmail = null,
+    subject,
+    message,
+    type = 'email',
+    status = 'sent',
+    metadata = {},
+  }) {
+    return this.sendNotification({
+      email: toEmail,
+      senderEmail: senderEmail || 'admin@processly.com',
+      title: subject,
+      message,
+      type,
+      status,
+      linkUrl: '/mail',
+      isEmailSent: status === 'sent',
+      metadata: {
+        ...metadata,
+        to_email: toEmail,
+      },
+    });
   },
 
   // Event Helper Notifications

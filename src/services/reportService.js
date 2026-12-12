@@ -1,11 +1,16 @@
 import { taskService } from './taskService';
 import { calculateTAT, calculatePerformanceScore } from '../lib/utils';
-import { INITIAL_USERS } from './mockData';
+import { userService } from './userService';
 
 export const reportService = {
   async getEmployeePerformanceReport() {
     const tasks = await taskService.getTasks();
-    const users = INITIAL_USERS;
+    let users = [];
+    try {
+      users = await userService.getUsers();
+    } catch {
+      users = userService.getStoredUsers();
+    }
 
     return users.map(user => {
       const userTasks = tasks.filter(t => t.assigned_to === user.id);
@@ -112,7 +117,12 @@ export const reportService = {
 
   async getDashboardMetrics() {
     const tasks = await taskService.getTasks();
-    const users = INITIAL_USERS;
+    let users = [];
+    try {
+      users = await userService.getUsers();
+    } catch {
+      users = userService.getStoredUsers();
+    }
 
     const totalUsers = users.length;
     const activeUsers = users.filter(u => u.is_active).length;

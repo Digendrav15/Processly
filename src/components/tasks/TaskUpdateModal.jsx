@@ -37,7 +37,7 @@ export function TaskUpdateModal({ isOpen, onClose, task, onSuccess }) {
 
   if (!task) return null;
 
-  const isAttachmentRequired = Boolean(task.required_attachment);
+  const isAttachmentRequired = Boolean(task.required_attachment || task.attachment_enable);
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
@@ -110,7 +110,7 @@ export function TaskUpdateModal({ isOpen, onClose, task, onSuccess }) {
           user
         );
       } else {
-        // Mark as Completed
+        // Mark as Completed & push to Admin Approval
         await taskService.updateTaskStatus(
           task.id,
           'Completed',
@@ -118,6 +118,8 @@ export function TaskUpdateModal({ isOpen, onClose, task, onSuccess }) {
             remarks,
             proof_doc_url: fileBase64,
             attachment_url: fileBase64,
+            attachment: fileBase64,
+            task,
           },
           user
         );

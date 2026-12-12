@@ -5,18 +5,30 @@ import { useSystem } from '../../context/SystemContext';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { GlobalSearchModal } from '../common/GlobalSearchModal';
 import { formatRelativeTime } from '../../services/notificationService';
-import { Bell, Menu, User, LogOut, CheckCircle, Check, Shield, Search, Building2, IdCard, Plus, Calendar } from 'lucide-react';
+import { Bell, Menu, User, LogOut, CheckCircle, Check, Shield, Search, Building2, IdCard, Plus, Calendar, Mail } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ComposeNotificationModal } from '../notifications/ComposeNotificationModal';
+import { MailPopover } from '../mail/MailPopover';
+import { ComposeMailModal } from '../mail/ComposeMailModal';
 
 export function Header({ onOpenMobileMenu }) {
   const { user, isAdmin, isManager, logout, switchUser } = useAuth();
   const { currentSystem } = useSystem();
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
+  const {
+    notifications,
+    unreadCount,
+    moduleNotifications,
+    moduleUnreadCount,
+    mailUnreadCount,
+    markAsRead,
+    markAllAsRead
+  } = useNotifications();
   const [showNotifPopover, setShowNotifPopover] = useState(false);
+  const [showMailPopover, setShowMailPopover] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [isComposeOpen, setIsComposeOpen] = useState(false);
+  const [isComposeMailOpen, setIsComposeMailOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -45,6 +57,7 @@ export function Header({ onOpenMobileMenu }) {
     <>
       <GlobalSearchModal isOpen={showGlobalSearch} onClose={() => setShowGlobalSearch(false)} />
       <ComposeNotificationModal isOpen={isComposeOpen} onClose={() => setIsComposeOpen(false)} />
+      <ComposeMailModal isOpen={isComposeMailOpen} onClose={() => setIsComposeMailOpen(false)} />
       <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 md:px-8 flex items-center justify-between sticky top-0 z-30 shadow-xs">
         {/* Left Mobile Menu Toggle + Title */}
         <div className="flex items-center space-x-3">
@@ -93,106 +106,154 @@ export function Header({ onOpenMobileMenu }) {
           {/* Dark Mode Toggle */}
           <ThemeToggle />
 
-          {/* Notifications Popover */}
+          {/* Mail & Orders Popover (All Mails, Orders, Sent, Draft) */}
           <div className="relative">
             <button
-              onClick={() => setShowNotifPopover(!showNotifPopover)}
-              className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 relative transition-colors"
+              onClick={() => {
+                setShowMailPopover(!showMailPopover);
+                setShowNotifPopover(false);
+              }}
+              className={`p-2 rounded-xl relative transition-all cursor-pointer ${
+                showMailPopover
+                  ? 'bg-violet-100 text-violet-900 dark:bg-violet-950/80 dark:text-violet-200 shadow-2xs'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title="Mail & Orders (All Mails, Orders, Sent, Draft)"
+            >
+              <Mail className="w-5 h-5" />
+              {mailUnreadCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 bg-violet-600 text-white text-[9px] font-black flex items-center justify-center rounded-full ring-2 ring-white dark:ring-slate-900 shadow-xs animate-pulse">
+                  {mailUnreadCount}
+                </span>
+              )}
+            </button>
+
+            <MailPopover
+              isOpen={showMailPopover}
+              onClose={() => setShowMailPopover(false)}
+              onOpenCompose={() => setIsComposeMailOpen(true)}
+            />
+          </div>
+
+          {/* Module Notifications Popover (Module Notifications Only) */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                setShowNotifPopover(!showNotifPopover);
+                setShowMailPopover(false);
+              }}
+              className={`p-2 rounded-xl relative transition-all cursor-pointer ${
+                showNotifPopover
+                  ? 'bg-indigo-100 text-indigo-900 dark:bg-indigo-950/80 dark:text-indigo-200 shadow-2xs'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title="Module Notifications & Alerts"
             >
               <Bell className="w-5 h-5" />
-            {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-4 h-4 bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center rounded-full ring-2 ring-white dark:ring-slate-900 animate-pulse">
-                {unreadCount}
-              </span>
-            )}
-          </button>
+              {moduleUnreadCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-black flex items-center justify-center rounded-full ring-2 ring-white dark:ring-slate-900 shadow-xs animate-pulse">
+                  {moduleUnreadCount}
+                </span>
+              )}
+            </button>
 
-          {showNotifPopover && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-50 overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
-                <div className="flex items-center gap-2">
-                  <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider">Notifications</h4>
-                  {unreadCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-500 text-white">
-                      {unreadCount}
-                    </span>
-                  )}
+            {showNotifPopover && (
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-50 overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider">Module Alerts</h4>
+                    {moduleUnreadCount > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-500 text-white">
+                        {moduleUnreadCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {(isAdmin || isManager) && (
+                      <button
+                        onClick={() => {
+                          setShowNotifPopover(false);
+                          setIsComposeOpen(true);
+                        }}
+                        className="px-2 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors shadow-2xs"
+                        title="Create targeted module notification"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>New</span>
+                      </button>
+                    )}
+                    {moduleUnreadCount > 0 && (
+                      <button
+                        onClick={markAllAsRead}
+                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center space-x-1 font-semibold"
+                      >
+                        <CheckCircle className="w-3 h-3" />
+                        <span>Mark read</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {(isAdmin || isManager) && (
-                    <button
-                      onClick={() => {
-                        setShowNotifPopover(false);
-                        setIsComposeOpen(true);
-                      }}
-                      className="px-2 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors shadow-2xs"
-                      title="Create targeted notification with @ mention"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>New</span>
-                    </button>
-                  )}
-                  {unreadCount > 0 && (
-                    <button
-                      onClick={markAllAsRead}
-                      className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center space-x-1 font-semibold"
-                    >
-                      <CheckCircle className="w-3 h-3" />
-                      <span>Mark read</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-                {notifications.length === 0 ? (
-                  <p className="p-4 text-xs text-slate-400 text-center">No notifications</p>
-                ) : (
-                  notifications.map((n) => (
-                    <div
-                      key={n.id}
-                      onClick={() => {
-                        markAsRead(n.id);
-                        setShowNotifPopover(false);
-                        if (n.link_url) navigate(n.link_url);
-                        else navigate('/notifications');
-                      }}
-                      className={`p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer transition-colors ${
-                        !n.is_read ? 'bg-indigo-50/50 dark:bg-indigo-950/20' : ''
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">{n.title}</p>
-                        {!n.is_read && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 shrink-0"></span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{n.message}</p>
-                      <div className="flex items-center justify-between gap-2 mt-1.5">
-                        {(n.sender_email || n.email) && (
-                          <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono truncate max-w-[170px]">
-                            {n.sender_email || n.email}
-                          </span>
-                        )}
-                        <span className="text-[10px] text-slate-400 ml-auto">
-                          {formatRelativeTime(n.created_at)}
-                        </span>
-                      </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                  {moduleNotifications.length === 0 ? (
+                    <div className="p-6 text-center space-y-1">
+                      <p className="text-xs font-semibold text-slate-500">No module notifications</p>
+                      <p className="text-[11px] text-slate-400">Only module alerts, task updates, and system notices appear here.</p>
                     </div>
-                  ))
-                )}
+                  ) : (
+                    moduleNotifications.map((n) => (
+                      <div
+                        key={n.id}
+                        onClick={() => {
+                          markAsRead(n.id);
+                          setShowNotifPopover(false);
+                          if (n.link_url) navigate(n.link_url);
+                          else navigate('/notifications');
+                        }}
+                        className={`p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer transition-colors ${
+                          !n.is_read ? 'bg-indigo-50/50 dark:bg-indigo-950/20' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">{n.title}</p>
+                          {!n.is_read && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 shrink-0"></span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{n.message}</p>
+                        <div className="flex items-center justify-between gap-2 mt-1.5">
+                          {(n.sender_email || n.email) && (
+                            <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono truncate max-w-[170px]">
+                              {n.sender_email || n.email}
+                            </span>
+                          )}
+                          <span className="text-[10px] text-slate-400 ml-auto">
+                            {formatRelativeTime(n.created_at)}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="p-2 border-t border-slate-100 dark:border-slate-800 text-center bg-slate-50 dark:bg-slate-800/50 flex items-center justify-around text-xs">
+                  <Link
+                    to="/notifications"
+                    onClick={() => setShowNotifPopover(false)}
+                    className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
+                  >
+                    View All Module Alerts
+                  </Link>
+                  <span className="text-slate-300 dark:text-slate-700">|</span>
+                  <Link
+                    to="/mail"
+                    onClick={() => setShowNotifPopover(false)}
+                    className="text-xs text-violet-600 dark:text-violet-400 font-semibold hover:underline"
+                  >
+                    Open Mail Center
+                  </Link>
+                </div>
               </div>
-              <div className="p-2 border-t border-slate-100 dark:border-slate-800 text-center bg-slate-50 dark:bg-slate-800/50">
-                <Link
-                  to="/notifications"
-                  onClick={() => setShowNotifPopover(false)}
-                  className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
-                >
-                  View All Notifications
-                </Link>
-              </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
 
         {/* User Profile Menu */}
         <div className="relative">

@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { taskService } from '../../services/taskService';
+import { userService } from '../../services/userService';
 import { useAuth } from '../../context/AuthContext';
 import { DEPARTMENTS, FREQUENCIES, TASK_PRIORITY } from '../../config/constants';
-import { INITIAL_USERS } from '../../services/mockData';
 import { Plus, Trash2, ArrowLeft, CheckCircle2 } from 'lucide-react';
 
 export function CreateChecklistPage() {
@@ -13,7 +13,8 @@ export function CreateChecklistPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [departmentId, setDepartmentId] = useState('dept-ops');
-  const [assignedTo, setAssignedTo] = useState(INITIAL_USERS[2].id);
+  const [assignedTo, setAssignedTo] = useState('');
+  const [users, setUsers] = useState([]);
   const [priority, setPriority] = useState('Medium');
   const [frequency, setFrequency] = useState('Daily');
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
@@ -27,6 +28,28 @@ export function CreateChecklistPage() {
   const [newItemTitle, setNewItemTitle] = useState('');
 
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    loadUsers();
+  }, []);
+
+  const loadUsers = async () => {
+    try {
+      const u = await userService.getUsers();
+      const realUsers = (u || []).filter(
+        (userItem) =>
+          !userItem.id?.startsWith?.('usr-admin-') &&
+          !userItem.id?.startsWith?.('usr-manager-') &&
+          !userItem.id?.startsWith?.('usr-emp-')
+      );
+      setUsers(realUsers);
+      if (realUsers.length > 0) {
+        setAssignedTo(realUsers[0].id);
+      }
+    } catch (e) {
+      setUsers([]);
+    }
+  };
 
   const handleAddItem = () => {
     if (!newItemTitle.trim()) return;
@@ -50,7 +73,7 @@ export function CreateChecklistPage() {
 
     setLoading(true);
     try {
-      const assignedEmployee = INITIAL_USERS.find((u) => u.id === assignedTo);
+      const assignedEmployee = users.find((u) => u.id === assignedTo);
       const selectedDept = DEPARTMENTS.find((d) => d.id === departmentId);
 
       await taskService.createChecklist(
@@ -154,9 +177,9 @@ export function CreateChecklistPage() {
                 onChange={(e) => setAssignedTo(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:text-white"
               >
-                {INITIAL_USERS.map((u) => (
+                {users.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.full_name} ({u.role})
+                    {u.full_name || u.name} ({u.role})
                   </option>
                 ))}
               </select>

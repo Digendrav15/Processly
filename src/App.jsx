@@ -11,6 +11,7 @@ import { ChecklistListPage } from './pages/checklist/ChecklistListPage';
 import { CreateChecklistPage } from './pages/checklist/CreateChecklistPage';
 import { DelegationListPage } from './pages/delegation/DelegationListPage';
 import { CreateDelegationPage } from './pages/delegation/CreateDelegationPage';
+import { AdminApprovalPage } from './pages/checklist/AdminApprovalPage';
 import { MyTasksPage } from './pages/tasks/MyTasksPage';
 import { TaskAssignmentPage } from './pages/tasks/TaskAssignmentPage';
 import { UniqueTasksPage } from './pages/tasks/UniqueTasksPage';
@@ -20,6 +21,7 @@ import { LeaveRequestsPage } from './pages/leave/LeaveRequestsPage';
 import { CalendarPage } from './pages/calendar/CalendarPage';
 import { HolidaysPage } from './pages/holidays/HolidaysPage';
 import { NotificationsPage } from './pages/notifications/NotificationsPage';
+import { MailCenterPage } from './pages/mail/MailCenterPage';
 import { MastersPage } from './pages/masters/MastersPage';
 import { WorkingDateMissingModal } from './components/common/WorkingDateMissingModal';
 
@@ -128,7 +130,7 @@ import { Outlet } from 'react-router-dom';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
-  if (loading) return <div className="min-h-screen bg-slate-900 text-white flex items-center justify-center">Loading session...</div>;
+  if (loading && !user) return <div className="min-h-screen bg-slate-900 text-white flex items-center justify-center">Loading session...</div>;
   if (!user) return <Navigate to="/login" replace />;
   return children;
 }
@@ -189,8 +191,14 @@ export default function App() {
         <Route path="checklist/create" element={<CreateChecklistPage />} />
         <Route path="delegation" element={<DelegationListPage />} />
         <Route path="delegation/list" element={<DelegationListPage />} />
+        <Route path="checklist/admin-approval" element={<AdminApprovalPage />} />
+        <Route path="checklist/approval" element={<AdminApprovalPage />} />
+        <Route path="admin-approval" element={<AdminApprovalPage />} />
+        <Route path="tasks/admin-approval" element={<AdminApprovalPage />} />
         <Route path="delegation/create" element={<CreateDelegationPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="mail" element={<MailCenterPage />} />
+        <Route path="inbox" element={<Navigate to="/mail" replace />} />
         <Route
           path="task-assignment"
           element={
@@ -200,11 +208,40 @@ export default function App() {
           }
         />
         <Route path="my-tasks" element={<MyTasksPage />} />
+        
+        {/* Unique Task Routes */}
         <Route path="tasks/unique" element={<UniqueTasksPage />} />
+        <Route path="tasks/unique-task" element={<UniqueTasksPage />} />
+        <Route path="tasks/unique-tasks" element={<UniqueTasksPage />} />
+        <Route path="checklist/unique" element={<UniqueTasksPage />} />
+        <Route path="checklist/unique-task" element={<UniqueTasksPage />} />
+        <Route path="checklist/unique-tasks" element={<UniqueTasksPage />} />
+        <Route path="unique-task" element={<UniqueTasksPage />} />
+        <Route path="unique-tasks" element={<UniqueTasksPage />} />
+
+        {/* Checklist Task Routes */}
         <Route path="tasks/checklist" element={<ChecklistTasksPage />} />
+        <Route path="tasks/checklist-task" element={<ChecklistTasksPage />} />
+        <Route path="tasks/checklist-tasks" element={<ChecklistTasksPage />} />
+        <Route path="checklist/checklist" element={<ChecklistTasksPage />} />
+        <Route path="checklist/checklist-task" element={<ChecklistTasksPage />} />
+        <Route path="checklist/checklist-tasks" element={<ChecklistTasksPage />} />
+        <Route path="checklist-task" element={<ChecklistTasksPage />} />
+        <Route path="checklist-tasks" element={<ChecklistTasksPage />} />
+        <Route path="checklist/tasks" element={<ChecklistTasksPage />} />
+
+        {/* Delegation Task Routes */}
         <Route path="tasks/delegation" element={<DelegationTasksPage />} />
-        <Route path="checklist/tasks" element={<Navigate to="/tasks/checklist" replace />} />
-        <Route path="delegation/tasks" element={<Navigate to="/tasks/delegation" replace />} />
+        <Route path="tasks/delegation-task" element={<DelegationTasksPage />} />
+        <Route path="tasks/delegation-tasks" element={<DelegationTasksPage />} />
+        <Route path="checklist/delegation" element={<DelegationTasksPage />} />
+        <Route path="checklist/delegation-task" element={<DelegationTasksPage />} />
+        <Route path="checklist/delegation-tasks" element={<DelegationTasksPage />} />
+        <Route path="delegation-task" element={<DelegationTasksPage />} />
+        <Route path="delegation-tasks" element={<DelegationTasksPage />} />
+        <Route path="delegation/tasks" element={<DelegationTasksPage />} />
+
+        <Route path="tasks" element={<Navigate to="/tasks/checklist" replace />} />
         <Route path="leave-requests" element={<LeaveRequestsPage />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="holidays" element={<Navigate to="/master-system/holidays" replace />} />

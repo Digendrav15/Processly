@@ -3,13 +3,18 @@ import { getData as getOTDData, STORAGE_KEYS as OTD_KEYS } from './otdStorageSer
 import { getPurchaseData, PURCHASE_STORAGE_KEYS } from './purchaseStorageService';
 import { getData as getLTOData, LTO_KEYS } from './leadToOrderStorageService';
 import { getHRData, HR_KEYS } from './hrStorageService';
-import { INITIAL_USERS } from './mockData';
+import { userService } from './userService';
 import { calculateDelayInfo, parseDateSafe } from './tatCalculationService';
 
 export const misSummaryService = {
   async getAllUsersAndScoring(systemFilter = 'ALL') {
     // 1. Fetch Users
-    const users = INITIAL_USERS;
+    let users = [];
+    try {
+      users = await userService.getUsers();
+    } catch {
+      users = userService.getStoredUsers();
+    }
 
     // 2. Fetch Tasks from Checklist & Delegation
     const checklistTasks = (await taskService.getTasks()) || [];

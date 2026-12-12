@@ -3,8 +3,10 @@ import { Package, Plus, Edit2, Trash2, Tag, Percent, IndianRupee, Layers, Clock,
 import { useOTDStorage } from '../../hooks/useOTDStorage';
 import { STORAGE_KEYS, setData, generateId, logAuditAction } from '../../services/otdStorageService';
 import { syncMasterProductWithInventory } from '../../services/inventoryStorageService';
+import { usePagePermission } from '../../utils/permissionUtils';
 
 export function ProductsPage() {
+  const { canEdit, canDelete } = usePagePermission('/master-system/products');
   const products = useOTDStorage(STORAGE_KEYS.PRODUCTS, []);
 
   const [showModal, setShowModal] = useState(false);
@@ -26,6 +28,10 @@ export function ProductsPage() {
   });
 
   const handleOpenModal = (prod = null) => {
+    if (!canEdit) {
+      alert('You do not have permission to add or edit items on this page.');
+      return;
+    }
     if (prod) {
       setEditingProd(prod);
       setForm({
@@ -59,6 +65,10 @@ export function ProductsPage() {
 
   const handleSaveProduct = (e) => {
     e.preventDefault();
+    if (!canEdit) {
+      alert('You do not have permission to modify records on this page.');
+      return;
+    }
     if (!form.name.trim()) return alert('Item / Product Name is required');
 
     const productPayload = {
@@ -91,6 +101,10 @@ export function ProductsPage() {
   };
 
   const handleDeleteProduct = (id) => {
+    if (!canDelete) {
+      alert('You do not have permission to delete items on this page.');
+      return;
+    }
     if (!window.confirm('Are you sure you want to delete this Product / Item?')) return;
     const prod = products.find((p) => p.id === id);
     const updated = products.filter((p) => p.id !== id);
@@ -108,13 +122,15 @@ export function ProductsPage() {
           </span>
           <h1 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">Item & Product Master</h1>
         </div>
-        <button
-          onClick={() => handleOpenModal()}
-          className="flex items-center justify-center space-x-1.5 px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>+ Add Item / Product</span>
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => handleOpenModal()}
+            className="flex items-center justify-center space-x-1.5 px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Add Item / Product</span>
+          </button>
+        )}
       </div>
 
       {/* Product List / Empty State */}
@@ -147,20 +163,27 @@ export function ProductsPage() {
                   <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="px-3 py-1.5 font-semibold">
                       <div className="flex items-center space-x-1">
-                        <button
-                          onClick={() => handleOpenModal(p)}
-                          className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-emerald-600 transition-colors"
-                          title="Edit"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteProduct(p.id)}
-                          className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={() => handleOpenModal(p)}
+                            className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-emerald-600 transition-colors"
+                            title="Edit"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            onClick={() => handleDeleteProduct(p.id)}
+                            className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!canEdit && !canDelete && (
+                          <span className="text-[10px] text-slate-400 italic">Read-only</span>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-1.5 font-mono font-bold text-emerald-600 dark:text-emerald-400 text-[11px]">

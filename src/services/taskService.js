@@ -1,8 +1,52 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { INITIAL_TASKS, INITIAL_CHECKLISTS, INITIAL_HISTORY, INITIAL_USERS } from './mockData';
+import { INITIAL_TASKS, INITIAL_CHECKLISTS, INITIAL_HISTORY } from './mockData';
+import { userService } from './userService';
 import { notificationService } from './notificationService';
 import { holidayService } from './holidayService';
 import { workingCalendarService } from './workingCalendarService';
+import { uniqueTaskService, isDelegationFrequency } from './uniqueTaskService';
+
+export function mapUniqueTableTask(r, tableType) {
+  const isOneTime = isDelegationFrequency(r.frequency) || tableType === 'delegation';
+  const type = tableType === 'unique' ? 'unique' : isOneTime ? 'delegation' : 'checklist';
+  return {
+    id: r.id ? `db-${tableType}-${r.id}` : `ut-${r.task_id}`,
+    original_id: r.id,
+    task_id: r.task_id,
+    table_type: tableType,
+    unique_id: r.unique_id,
+    task_code: r.unique_id || `UT-${r.task_id}`,
+    title: r.description || r.title || 'Operational Task',
+    description: r.description || r.title || '',
+    name: r.name,
+    assigned_to: r.name,
+    assigned_to_name: r.name,
+    given_by: r.given_by,
+    assigned_by: r.given_by,
+    assigned_by_name: r.given_by || 'Admin',
+    department: r.department,
+    department_name: r.department || 'Operations',
+    priority: r.priority || 'Medium',
+    frequency: r.frequency || (isOneTime ? 'One Time' : 'Daily'),
+    start_date: r.start_date || new Date().toISOString().split('T')[0],
+    planned_date: r.planned_date || r.end_date,
+    due_date: r.planned_date ? new Date(r.planned_date).toISOString() : (r.end_date ? new Date(r.end_date).toISOString() : new Date().toISOString()),
+    actual_date: r.actual_date,
+    completed_at: r.actual_date,
+    time_delay: r.time_delay,
+    status: r.status || 'Pending',
+    remarks: r.remarks || '',
+    completion_remarks: r.remarks || '',
+    attachment: r.attachment,
+    proof_doc_url: r.attachment,
+    required_attachment: Boolean(r.attachment_enable),
+    attachment_enable: Boolean(r.attachment_enable),
+    reminder_enabled: Boolean(r.reminder_required),
+    reminder_required: Boolean(r.reminder_required),
+    type,
+    created_at: r.created_at || new Date().toISOString(),
+  };
+}
 
 const LOCAL_TASKS_KEY = 'corporate_system_tasks';
 const LOCAL_CHECKLISTS_KEY = 'corporate_system_checklists';
@@ -17,13 +61,23 @@ function isValidUUID(val) {
 function getStoredTasks() {
   const stored = localStorage.getItem(LOCAL_TASKS_KEY);
   if (!stored) {
-    localStorage.setItem(LOCAL_TASKS_KEY, JSON.stringify(INITIAL_TASKS));
-    return INITIAL_TASKS;
+    return [];
   }
   try {
-    return JSON.parse(stored);
+    const list = JSON.parse(stored);
+    if (!Array.isArray(list)) return [];
+    return list.filter(
+      (t) =>
+        !t.assigned_to?.startsWith?.('usr-') &&
+        !t.assigned_by?.startsWith?.('usr-') &&
+        !t.assigned_to_name?.includes?.('Vikramaditya') &&
+        !t.assigned_to_name?.includes?.('Rahul Verma') &&
+        !t.assigned_to_name?.includes?.('Ananya') &&
+        !t.assigned_to_name?.includes?.('Priya') &&
+        !t.assigned_to_name?.includes?.('Siddharth')
+    );
   } catch (e) {
-    return INITIAL_TASKS;
+    return [];
   }
 }
 
@@ -34,13 +88,13 @@ function saveStoredTasks(tasks) {
 function getStoredChecklists() {
   const stored = localStorage.getItem(LOCAL_CHECKLISTS_KEY);
   if (!stored) {
-    localStorage.setItem(LOCAL_CHECKLISTS_KEY, JSON.stringify(INITIAL_CHECKLISTS));
-    return INITIAL_CHECKLISTS;
+    return [];
   }
   try {
-    return JSON.parse(stored);
+    const list = JSON.parse(stored);
+    return Array.isArray(list) ? list : [];
   } catch (e) {
-    return INITIAL_CHECKLISTS;
+    return [];
   }
 }
 
@@ -51,13 +105,13 @@ function saveStoredChecklists(checklists) {
 function getStoredHistory() {
   const stored = localStorage.getItem(LOCAL_HISTORY_KEY);
   if (!stored) {
-    localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(INITIAL_HISTORY));
-    return INITIAL_HISTORY;
+    return [];
   }
   try {
-    return JSON.parse(stored);
+    const list = JSON.parse(stored);
+    return Array.isArray(list) ? list : [];
   } catch (e) {
-    return INITIAL_HISTORY;
+    return [];
   }
 }
 
@@ -77,30 +131,41 @@ export const taskService = {
   // Fetch tasks with dynamic overdue check, holiday filtering & Supabase sync
   async getTasks(filters = {}) {
     let tasks = [];
-    let fetchedFromDb = false;
 
-    if (isSupabaseConfigured) {
-      try {
-        const { data, error } = await supabase
-          .from('tasks')
-          .select('*')
-          .order('created_at', { ascending: false });
-
-        if (!error && Array.isArray(data)) {
-          tasks = data;
-          fetchedFromDb = true;
-          // Keep local cache in sync
-          saveStoredTasks(tasks);
-        } else if (error) {
-          console.warn('[taskService] Supabase getTasks warning:', error.message);
-        }
-      } catch (err) {
-        console.warn('[taskService] Supabase getTasks failed, using local cache:', err);
+    // 1. Fetch from unique_tasks, delegation, and checklist architecture
+    try {
+      const typeLower = (filters.taskType || '').toLowerCase();
+      if (typeLower === 'unique') {
+        const uniqueItems = await uniqueTaskService.getUniqueTasks(filters);
+        tasks = uniqueItems.map((r) => mapUniqueTableTask(r, 'unique'));
+      } else if (typeLower === 'delegation') {
+        const delItems = await uniqueTaskService.getDelegationTasks(filters);
+        tasks = delItems.map((r) => mapUniqueTableTask(r, 'delegation'));
+      } else if (typeLower === 'checklist') {
+        const chkItems = await uniqueTaskService.getChecklistTasks(filters);
+        tasks = chkItems.map((r) => mapUniqueTableTask(r, 'checklist'));
+      } else {
+        const [delItems, chkItems] = await Promise.all([
+          uniqueTaskService.getDelegationTasks(filters),
+          uniqueTaskService.getChecklistTasks(filters),
+        ]);
+        const mappedDel = delItems.map((r) => mapUniqueTableTask(r, 'delegation'));
+        const mappedChk = chkItems.map((r) => mapUniqueTableTask(r, 'checklist'));
+        tasks = [...mappedDel, ...mappedChk];
       }
+    } catch (err) {
+      console.warn('[taskService] Failed to load from unique tables:', err);
     }
 
-    if (!fetchedFromDb) {
-      tasks = getStoredTasks();
+    // Merge with any legacy local stored tasks if not present
+    const stored = getStoredTasks();
+    if (stored.length > 0) {
+      const existingCodes = new Set(tasks.map((t) => t.task_code || t.unique_id));
+      for (const st of stored) {
+        if (!existingCodes.has(st.task_code || st.unique_id)) {
+          tasks.push(st);
+        }
+      }
     }
 
     // Auto-overdue status check
@@ -137,12 +202,23 @@ export const taskService = {
 
     // Filter by User Scope
     if (filters.user) {
-      const { role, id, department_name } = filters.user;
+      const { role, id, department_name, full_name, name } = filters.user;
+      const userName = (full_name || name || '').toLowerCase();
       if (role === 'EMPLOYEE') {
-        tasks = tasks.filter((t) => t.assigned_to === id);
+        tasks = tasks.filter(
+          (t) =>
+            t.assigned_to === id ||
+            (userName && t.assigned_to_name && t.assigned_to_name.toLowerCase().includes(userName)) ||
+            (userName && t.name && t.name.toLowerCase().includes(userName))
+        );
       } else if (role === 'MANAGER') {
         tasks = tasks.filter(
-          (t) => t.department_name === department_name || t.assigned_by === id || t.assigned_to === id
+          (t) =>
+            t.department_name === department_name ||
+            t.department === department_name ||
+            t.assigned_by === id ||
+            t.assigned_to === id ||
+            (userName && t.name && t.name.toLowerCase().includes(userName))
         );
       }
     }
@@ -262,7 +338,7 @@ export const taskService = {
 
   // Multi-Doer Task Assignment Engine
   async createTaskAssignment(formData, currentUser) {
-    const isOneTime = formData.frequency === 'One Time';
+    const isOneTime = isDelegationFrequency(formData.frequency);
     const doers = formData.doers || []; // array of { id, name }
     const createdTasks = [];
     const localTasks = getStoredTasks();
@@ -326,45 +402,31 @@ export const taskService = {
 
       let insertedTask = null;
 
-      // Attempt Supabase insert if credentials configured and UUIDs are valid
-      if (isSupabaseConfigured && assignedByUUID && assignedToUUID) {
-        try {
-          const dbPayload = {
-            ...baseTaskData,
-            assigned_by: assignedByUUID,
-            assigned_to: assignedToUUID,
-          };
-          const { data, error } = await supabase
-            .from('tasks')
-            .insert([dbPayload])
-            .select()
-            .single();
-
-          if (!error && data) {
-            insertedTask = data;
-
-            // Log to Supabase task_history
-            await supabase.from('task_history').insert([
-              {
-                task_id: data.id,
-                performed_by: assignedByUUID,
-                performed_by_name: currentUser.full_name,
-                action: 'Task Assigned',
-                details: `Task assigned to ${doer.name} (Frequency: ${formData.frequency || 'One Time'}) due on ${new Date(
-                  formData.due_date || Date.now() + 86400000
-                ).toLocaleDateString()}`,
-              },
-            ]);
-          } else if (error) {
-            console.warn('[taskService] Supabase tasks insert warning:', error.message);
-          }
-        } catch (dbErr) {
-          console.warn('[taskService] Supabase insert failed, falling back:', dbErr);
-        }
+      // 1. SAVE TO unique_tasks TABLE FIRST (User's Core Requirement)
+      let uniqueRecord = null;
+      try {
+        uniqueRecord = await uniqueTaskService.createUniqueTask(
+          {
+            unique_id: taskCode,
+            given_by: currentUser?.full_name || 'Admin',
+            name: doer.name || 'Team Member',
+            department: formData.department_name || 'Operations',
+            description: formData.description || formData.title || '',
+            start_date: formData.start_date || new Date().toISOString().split('T')[0],
+            end_date: finalDueDate ? finalDueDate.split('T')[0] : (formData.start_date || new Date().toISOString().split('T')[0]),
+            frequency: formData.frequency || (isOneTime ? 'One Time' : 'Daily'),
+            reminder_required: Boolean(formData.reminder_enabled ?? true),
+            attachment_enable: Boolean(formData.required_attachment ?? false),
+          },
+          currentUser
+        );
+      } catch (errUnique) {
+        console.warn('[taskService] createUniqueTask warning:', errUnique);
       }
 
-      // Local storage fallback if Supabase not used or error occurred
-      if (!insertedTask) {
+      if (uniqueRecord) {
+        insertedTask = mapUniqueTableTask(uniqueRecord, isOneTime ? 'delegation' : 'checklist');
+      } else {
         insertedTask = {
           id: `task-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
           ...baseTaskData,
@@ -679,6 +741,32 @@ export const taskService = {
       }
     }
 
+    // Push to unique_tasks architecture & admin_done table
+    if (newStatus === 'Completed') {
+      try {
+        const targetTask = payload.task || {};
+        const isOneTime = targetTask.type === 'delegation' || isDelegationFrequency(targetTask.frequency);
+        const tableType = isOneTime ? 'delegation' : 'checklist';
+
+        let targetId = targetTask.original_id;
+        if (!targetId && typeof taskId === 'string' && taskId.startsWith('db-')) {
+          targetId = taskId.split('-')[2];
+        }
+        if (!targetId) targetId = targetTask.task_id || targetTask.id || taskId;
+
+        await uniqueTaskService.submitTaskCompletion({
+          tableType,
+          id: targetId,
+          status: newStatus,
+          remarks: payload.remarks || '',
+          attachment: payload.attachment || payload.attachment_url || payload.proof_doc_url || '',
+          currentUser,
+        });
+      } catch (errSubmit) {
+        console.warn('[taskService] submitTaskCompletion warning:', errSubmit);
+      }
+    }
+
     const tasks = getStoredTasks();
     const taskIndex = tasks.findIndex((t) => t.id === taskId);
     let oldTask = {};
@@ -735,8 +823,14 @@ export const taskService = {
   // Leave Delegation / Task Transfer Engine
   async transferTasks({ fromUserId, toUserId, startDate, endDate, reason }, currentUser) {
     const tasks = getStoredTasks();
-    const fromUser = INITIAL_USERS.find((u) => u.id === fromUserId) || { full_name: 'Employee' };
-    const toUser = INITIAL_USERS.find((u) => u.id === toUserId) || { full_name: 'Substitute' };
+    let allUsers = [];
+    try {
+      allUsers = await userService.getUsers();
+    } catch {
+      allUsers = userService.getStoredUsers();
+    }
+    const fromUser = allUsers.find((u) => u.id === fromUserId) || { full_name: 'Employee' };
+    const toUser = allUsers.find((u) => u.id === toUserId) || { full_name: 'Substitute' };
 
     if (fromUserId === toUserId) throw new Error('Cannot transfer tasks to the same user');
 

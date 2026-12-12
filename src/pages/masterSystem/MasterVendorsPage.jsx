@@ -3,8 +3,10 @@ import { Users2, ShoppingCart, Truck, Plus, Edit2, Trash2, AlertTriangle, Buildi
 import { useOTDStorage } from '../../hooks/useOTDStorage';
 import { STORAGE_KEYS, setData, generateId, logAuditAction } from '../../services/otdStorageService';
 import { VendorScorecardModal } from '../../components/purchase/VendorScorecardModal';
+import { usePagePermission } from '../../utils/permissionUtils';
 
 export function MasterVendorsPage() {
+  const { canEdit, canDelete } = usePagePermission('/master-system/vendors');
   const [subTab, setSubTab] = useState('sales'); // 'sales', 'purchase', 'transporter'
 
   const salesVendors = useOTDStorage(STORAGE_KEYS.CUSTOMERS, []);
@@ -20,6 +22,10 @@ export function MasterVendorsPage() {
   const [errorMsg, setErrorMsg] = useState('');
 
   const handleOpenModal = (item = null) => {
+    if (!canEdit) {
+      alert('You do not have permission to add or edit records on this page.');
+      return;
+    }
     setErrorMsg('');
     if (item) {
       setEditingItem(item);
@@ -64,6 +70,10 @@ export function MasterVendorsPage() {
 
   const handleSave = (e) => {
     e.preventDefault();
+    if (!canEdit) {
+      alert('You do not have permission to modify records on this page.');
+      return;
+    }
     setErrorMsg('');
     if (!form.name.trim()) return setErrorMsg('Vendor / Transporter Name is required');
 
@@ -91,6 +101,10 @@ export function MasterVendorsPage() {
   };
 
   const handleDelete = (id, label, storageKey, currentList) => {
+    if (!canDelete) {
+      alert('You do not have permission to delete records on this page.');
+      return;
+    }
     if (!window.confirm(`Are you sure you want to delete this ${label}?`)) return;
     const item = currentList.find((x) => x.id === id);
     const updated = currentList.filter((x) => x.id !== id);
@@ -144,15 +158,17 @@ export function MasterVendorsPage() {
             </button>
           </div>
 
-          <button
-            onClick={() => handleOpenModal()}
-            className="flex items-center space-x-1 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>
-              {subTab === 'sales' ? 'Add Sales' : subTab === 'purchase' ? 'Add Purchase' : 'Add Transporter'}
-            </span>
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => handleOpenModal()}
+              className="flex items-center space-x-1 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>
+                {subTab === 'sales' ? 'Add Sales' : subTab === 'purchase' ? 'Add Purchase' : 'Add Transporter'}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -184,12 +200,19 @@ export function MasterVendorsPage() {
                       <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                         <td className="px-3 py-1.5 font-semibold">
                           <div className="flex items-center space-x-1">
-                            <button onClick={() => handleOpenModal(c)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button onClick={() => handleDelete(c.id, 'Sales Vendor', STORAGE_KEYS.CUSTOMERS, salesVendors)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors" title="Delete">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canEdit && (
+                              <button onClick={() => handleOpenModal(c)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button onClick={() => handleDelete(c.id, 'Sales Vendor', STORAGE_KEYS.CUSTOMERS, salesVendors)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors" title="Delete">
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {!canEdit && !canDelete && (
+                              <span className="text-[10px] text-slate-400 italic">Read-only</span>
+                            )}
                           </div>
                         </td>
                         <td className="px-3 py-1.5 font-mono font-bold text-rose-600 dark:text-rose-400 text-[11px]">{c.code}</td>
@@ -236,9 +259,11 @@ export function MasterVendorsPage() {
                       <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                         <td className="px-3 py-1.5 font-semibold">
                           <div className="flex items-center space-x-1">
-                            <button onClick={() => handleOpenModal(v)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canEdit && (
+                              <button onClick={() => handleOpenModal(v)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               onClick={() => {
                                 setSelectedVendorForScorecard(v);
@@ -249,9 +274,14 @@ export function MasterVendorsPage() {
                             >
                               <Award className="w-3.5 h-3.5" />
                             </button>
-                            <button onClick={() => handleDelete(v.id, 'Purchase Vendor', STORAGE_KEYS.PURCHASE_VENDORS, purchaseVendors)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors cursor-pointer" title="Delete">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canDelete && (
+                              <button onClick={() => handleDelete(v.id, 'Purchase Vendor', STORAGE_KEYS.PURCHASE_VENDORS, purchaseVendors)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors cursor-pointer" title="Delete">
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {!canEdit && !canDelete && (
+                              <span className="text-[10px] text-slate-400 italic">Read-only</span>
+                            )}
                           </div>
                         </td>
                         <td className="px-3 py-1.5 font-mono font-bold text-amber-600 dark:text-amber-400 text-[11px]">{v.code}</td>
@@ -318,12 +348,19 @@ export function MasterVendorsPage() {
                       <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                         <td className="px-3 py-1.5 font-semibold">
                           <div className="flex items-center space-x-1">
-                            <button onClick={() => handleOpenModal(t)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button onClick={() => handleDelete(t.id, 'Transporter', STORAGE_KEYS.TRANSPORTERS, transporters)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors" title="Delete">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canEdit && (
+                              <button onClick={() => handleOpenModal(t)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button onClick={() => handleDelete(t.id, 'Transporter', STORAGE_KEYS.TRANSPORTERS, transporters)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors" title="Delete">
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {!canEdit && !canDelete && (
+                              <span className="text-[10px] text-slate-400 italic">Read-only</span>
+                            )}
                           </div>
                         </td>
                         <td className="px-3 py-1.5 font-mono font-bold text-purple-600 dark:text-purple-400 text-[11px]">{t.code}</td>

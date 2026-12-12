@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { SYSTEMS_CONFIG } from '../config/systemsConfig';
+import { normalizeSystemIds } from '../services/userService';
 import { useAuth } from './AuthContext';
 
 const SystemContext = createContext();
@@ -27,14 +28,15 @@ export function SystemProvider({ children }) {
       return SYSTEMS_CONFIG;
     }
 
-    // 2. Explicit allowedModules list for non-admin users
-    const allowed = user?.allowedModules;
-    if (Array.isArray(allowed) && allowed.length > 0) {
-      const filtered = SYSTEMS_CONFIG.filter((sys) => allowed.includes(sys.id));
+    // Explicit allowedModules list for non-admin users
+    const rawAllowed = user?.allowedModules || user?.allowed_systems;
+    const normalized = normalizeSystemIds(rawAllowed, user?.role);
+    if (Array.isArray(normalized) && normalized.length > 0) {
+      const filtered = SYSTEMS_CONFIG.filter((sys) => normalized.includes(sys.id));
       if (filtered.length > 0) return filtered;
     }
 
-    // 3. Default fallback
+    // Default fallback
     return [SYSTEMS_CONFIG[0]];
   }, [user]);
 
@@ -76,6 +78,7 @@ export function SystemProvider({ children }) {
         currentPath.startsWith('/tasks') ||
         currentPath.startsWith('/my-tasks') ||
         currentPath.startsWith('/task-assignment') ||
+        currentPath.startsWith('/unique') ||
         currentPath.startsWith('/notifications') ||
         currentPath.startsWith('/calendar') ||
         currentPath.startsWith('/holidays')

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Sliders,
   Users2,
@@ -18,9 +18,14 @@ import {
 import { useOTDStorage } from '../../hooks/useOTDStorage';
 import { STORAGE_KEYS, DEFAULT_COMPANY_DETAILS } from '../../services/otdStorageService';
 import { useNavigate } from 'react-router-dom';
+import { userService } from '../../services/userService';
 
 export function MasterOverviewPage() {
   const navigate = useNavigate();
+
+  useEffect(() => {
+    userService.getUsers().catch(() => {});
+  }, []);
 
   const salesVendors = useOTDStorage(STORAGE_KEYS.CUSTOMERS, []);
   const purchaseVendors = useOTDStorage(STORAGE_KEYS.PURCHASE_VENDORS, []);

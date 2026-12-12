@@ -6,15 +6,18 @@ import {
   CheckCircle2,
   Trash2,
   Edit,
-  Sparkles,
-  FileText,
   Copy,
-  Check
+  Check,
+  RefreshCw,
+  AlertCircle,
+  ExternalLink
 } from 'lucide-react';
 import {
   getWhatsAppTemplates,
   saveWhatsAppTemplate,
-  deleteWhatsAppTemplate
+  deleteWhatsAppTemplate,
+  syncWhatsAppTemplatesFromDB,
+  syncWhatsAppTemplatesFromMeta
 } from '../../services/whatsappStorageService';
 
 export default function WhatsAppTemplatesPage() {
@@ -23,20 +26,55 @@ export default function WhatsAppTemplatesPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
   const [copiedId, setCopiedId] = useState('');
+  const [syncingMeta, setSyncingMeta] = useState(false);
+  const [syncBanner, setSyncBanner] = useState({ type: '', message: '' });
 
   const [formData, setFormData] = useState({
     name: '',
-    category: 'Logistics',
-    language: 'en_IN',
+    category: 'UTILITY',
+    language: 'en',
     text: ''
   });
 
   const loadTemplates = () => {
-    setTemplates(getWhatsAppTemplates());
+    setTemplates(getWhatsAppTemplates().filter((t) => !['TPL-001', 'TPL-002', 'TPL-003', 'TPL-004', 'TPL-005'].includes(t.templateCode)));
+  };
+
+  const handleSyncMeta = async (silent = false) => {
+    setSyncingMeta(true);
+    if (!silent) setSyncBanner({ type: '', message: '' });
+    try {
+      const synced = await syncWhatsAppTemplatesFromMeta();
+      if (Array.isArray(synced)) {
+        setTemplates(synced);
+        if (!silent) {
+          setSyncBanner({
+            type: 'success',
+            message: `Meta WABA se ${synced.length} real WhatsApp templates sync ho gaye!`
+          });
+        }
+      }
+    } catch (err) {
+      if (!silent) {
+        setSyncBanner({
+          type: 'error',
+          message: err.message || 'Unable to sync templates from Meta.'
+        });
+      }
+    } finally {
+      setSyncingMeta(false);
+    }
   };
 
   useEffect(() => {
     loadTemplates();
+    syncWhatsAppTemplatesFromDB().then((synced) => {
+      if (Array.isArray(synced)) loadTemplates();
+    });
+    handleSyncMeta(true);
+    const handleUpdate = () => loadTemplates();
+    window.addEventListener('whatsapp_storage_update', handleUpdate);
+    return () => window.removeEventListener('whatsapp_storage_update', handleUpdate);
   }, []);
 
   const handleOpenModal = (tpl = null) => {
@@ -60,12 +98,13 @@ export default function WhatsAppTemplatesPage() {
     setShowModal(true);
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.text.trim()) return;
 
-    saveWhatsAppTemplate({
+    await saveWhatsAppTemplate({
       id: editingTemplate?.id,
+      templateCode: editingTemplate?.templateCode,
       ...formData
     });
 
@@ -73,9 +112,9 @@ export default function WhatsAppTemplatesPage() {
     loadTemplates();
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (confirm('Are you sure you want to delete this message template?')) {
-      deleteWhatsAppTemplate(id);
+      await deleteWhatsAppTemplate(id);
       loadTemplates();
     }
   };
@@ -108,14 +147,43 @@ export default function WhatsAppTemplatesPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => handleOpenModal()}
-          className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-md shadow-emerald-500/20 flex items-center gap-2 transition-all hover:scale-[1.02]"
-        >
-          <Plus className="w-4 h-4" />
-          Create New Template
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleSyncMeta(false)}
+            disabled={syncingMeta}
+            className="px-4 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 rounded-xl flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${syncingMeta ? 'animate-spin' : ''}`} />
+            <span>{syncingMeta ? 'Syncing Meta...' : 'Sync from Meta WABA'}</span>
+          </button>
+
+          <button
+            onClick={() => handleOpenModal()}
+            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-md shadow-emerald-500/20 flex items-center gap-2 transition-all hover:scale-[1.02]"
+          >
+            <Plus className="w-4 h-4" />
+            Create New Template
+          </button>
+        </div>
       </div>
+
+      {syncBanner.message && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+            syncBanner.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+              : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+          }`}
+        >
+          {syncBanner.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
+          <span>{syncBanner.message}</span>
+        </div>
+      )}
 
       {/* Search Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
@@ -139,12 +207,27 @@ export default function WhatsAppTemplatesPage() {
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-4"
           >
             <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                  {tpl.id}
-                </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" /> Meta Approved
+              <div className="flex items-center justify-between mb-2 gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                    {tpl.metaTemplateId ? 'META WABA' : tpl.templateCode || tpl.id}
+                  </span>
+                  {tpl.headerType && tpl.headerType !== 'NONE' && (
+                    <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                      {tpl.headerType} HEADER
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                    tpl.approvalStatus === 'APPROVED'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                      : tpl.approvalStatus === 'REJECTED'
+                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3 h-3" /> {tpl.approvalStatus || 'APPROVED'}
                 </span>
               </div>
 
@@ -152,13 +235,50 @@ export default function WhatsAppTemplatesPage() {
                 {tpl.name}
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Category: <strong>{tpl.category}</strong> • Lang: {tpl.language}
+                Category: <strong>{tpl.metaCategory || tpl.category}</strong> • Lang: {tpl.language}
               </p>
 
+              {/* Header Image / Text Preview */}
+              {tpl.headerType === 'IMAGE' && tpl.headerText && (
+                <div className="mt-3 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 max-h-36 flex items-center justify-center">
+                  <img
+                    src={tpl.headerText}
+                    alt={tpl.name}
+                    className="w-full h-32 object-cover"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                </div>
+              )}
+              {tpl.headerType === 'TEXT' && tpl.headerText && (
+                <p className="mt-3 text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                  {tpl.headerText}
+                </p>
+              )}
+
               {/* Message Body Preview Bubble */}
-              <div className="mt-3.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+              <div className="mt-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto">
                 {tpl.text}
               </div>
+
+              {tpl.footerText && (
+                <p className="mt-1.5 text-[10px] text-slate-400 italic">{tpl.footerText}</p>
+              )}
+
+              {Array.isArray(tpl.buttons) && tpl.buttons.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {tpl.buttons.map((btn, bIdx) => (
+                    <span
+                      key={bIdx}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/60 text-[10px] font-bold"
+                    >
+                      <ExternalLink className="w-2.5 h-2.5" />
+                      {btn.text}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Footer Actions */}

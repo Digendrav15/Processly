@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { taskService } from '../../services/taskService';
+import { userService } from '../../services/userService';
 import { useAuth } from '../../context/AuthContext';
 import { DEPARTMENTS, TASK_PRIORITY } from '../../config/constants';
-import { INITIAL_USERS } from '../../services/mockData';
 import { ArrowLeft, Send } from 'lucide-react';
 
 export function CreateDelegationPage() {
@@ -13,7 +13,8 @@ export function CreateDelegationPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [departmentId, setDepartmentId] = useState('dept-sales');
-  const [assignedTo, setAssignedTo] = useState(INITIAL_USERS[3].id);
+  const [assignedTo, setAssignedTo] = useState('');
+  const [users, setUsers] = useState([]);
   const [priority, setPriority] = useState('High');
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [dueDate, setDueDate] = useState('');
@@ -21,6 +22,28 @@ export function CreateDelegationPage() {
   const [reminders, setReminders] = useState({ system: true, email: true, whatsapp: false });
 
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    loadUsers();
+  }, []);
+
+  const loadUsers = async () => {
+    try {
+      const u = await userService.getUsers();
+      const realUsers = (u || []).filter(
+        (userItem) =>
+          !userItem.id?.startsWith?.('usr-admin-') &&
+          !userItem.id?.startsWith?.('usr-manager-') &&
+          !userItem.id?.startsWith?.('usr-emp-')
+      );
+      setUsers(realUsers);
+      if (realUsers.length > 0) {
+        setAssignedTo(realUsers[0].id);
+      }
+    } catch (e) {
+      setUsers([]);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -31,7 +54,7 @@ export function CreateDelegationPage() {
 
     setLoading(true);
     try {
-      const assignedUserObj = INITIAL_USERS.find((u) => u.id === assignedTo);
+      const assignedUserObj = users.find((u) => u.id === assignedTo);
       const selectedDept = DEPARTMENTS.find((d) => d.id === departmentId);
 
       await taskService.createDelegation(
@@ -41,7 +64,7 @@ export function CreateDelegationPage() {
           department_id: departmentId,
           department_name: selectedDept?.name || 'Sales & Marketing',
           assigned_to: assignedTo,
-          assigned_to_name: assignedUserObj?.full_name || 'Priya Sharma',
+          assigned_to_name: assignedUserObj?.full_name || assignedUserObj?.name || 'Assignee',
           priority,
           start_date: startDate,
           due_date: dueDate,
@@ -125,9 +148,9 @@ export function CreateDelegationPage() {
               onChange={(e) => setAssignedTo(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:text-white"
             >
-              {INITIAL_USERS.map((u) => (
+              {users.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.full_name} ({u.role} - {u.department_name})
+                  {u.full_name || u.name} ({u.role} - {u.department_name || u.department || 'Operations'})
                 </option>
               ))}
             </select>

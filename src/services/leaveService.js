@@ -1,4 +1,4 @@
-import { INITIAL_USERS } from './mockData';
+import { userService } from './userService';
 import { notificationService } from './notificationService';
 import { taskService } from './taskService';
 
@@ -53,7 +53,8 @@ export const leaveService = {
 
     let preferredSubstituteName = null;
     if (formData.want_transfer && formData.preferred_substitute_id) {
-      const subUser = INITIAL_USERS.find((u) => u.id === formData.preferred_substitute_id);
+      const users = await userService.getUsers().catch(() => userService.getStoredUsers());
+      const subUser = users.find((u) => u.id === formData.preferred_substitute_id);
       preferredSubstituteName = subUser?.full_name || null;
     }
 
@@ -99,7 +100,8 @@ export const leaveService = {
     let targetSubstituteUser = null;
 
     if (targetSubstituteId) {
-      targetSubstituteUser = INITIAL_USERS.find((u) => u.id === targetSubstituteId);
+      const users = await userService.getUsers().catch(() => userService.getStoredUsers());
+      targetSubstituteUser = users.find((u) => u.id === targetSubstituteId);
     }
 
     let transferResult = null;

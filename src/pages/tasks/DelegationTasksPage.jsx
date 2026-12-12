@@ -11,6 +11,8 @@ export function DelegationTasksPage() {
       icon={UserCheck}
       badgeText="Team Delegation"
       accentColor="emerald"
+      hideHeader={true}
+      hideMetrics={true}
     />
   );
 }

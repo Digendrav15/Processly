@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../common/Modal';
-import { INITIAL_USERS } from '../../services/mockData';
+import { userService } from '../../services/userService';
 import { taskService } from '../../services/taskService';
 import { useAuth } from '../../context/AuthContext';
 import { UserCheck, AlertCircle, ArrowRightLeft, CheckCircle2 } from 'lucide-react';
 
 export function TaskTransferModal({ isOpen, onClose, onSuccess, initialFromUserId = null }) {
   const { user } = useAuth();
-  const [fromUserId, setFromUserId] = useState(initialFromUserId || user?.id || INITIAL_USERS[0].id);
+  const [teamUsers, setTeamUsers] = useState([]);
+  const [fromUserId, setFromUserId] = useState(initialFromUserId || user?.id || '');
   const [toUserId, setToUserId] = useState('');
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [endDate, setEndDate] = useState('');
@@ -18,20 +19,34 @@ export function TaskTransferModal({ isOpen, onClose, onSuccess, initialFromUserI
   const [matchingTasksCount, setMatchingTasksCount] = useState(0);
 
   useEffect(() => {
+    const loadUsers = async () => {
+      try {
+        const uList = await userService.getUsers();
+        setTeamUsers(uList || []);
+      } catch (e) {
+        console.error('Failed to load users in TaskTransferModal:', e);
+      }
+    };
+    loadUsers();
+  }, []);
+
+  useEffect(() => {
     if (initialFromUserId) {
       setFromUserId(initialFromUserId);
     } else if (user?.id) {
       setFromUserId(user.id);
+    } else if (teamUsers.length > 0 && !fromUserId) {
+      setFromUserId(teamUsers[0].id);
     }
-  }, [initialFromUserId, user, isOpen]);
+  }, [initialFromUserId, user, isOpen, teamUsers]);
 
   // Set default substitute user (different from selected fromUserId)
   useEffect(() => {
-    const fallback = INITIAL_USERS.find((u) => u.id !== fromUserId);
+    const fallback = teamUsers.find((u) => u.id !== fromUserId);
     if (fallback) {
       setToUserId(fallback.id);
     }
-  }, [fromUserId]);
+  }, [fromUserId, teamUsers]);
 
   // Dynamic preview of matching pending tasks
   useEffect(() => {
@@ -157,7 +172,7 @@ export function TaskTransferModal({ isOpen, onClose, onSuccess, initialFromUserI
               onChange={(e) => setFromUserId(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:text-white"
             >
-              {INITIAL_USERS.map((u) => (
+              {teamUsers.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.full_name} ({u.role} - {u.department_name})
                 </option>
@@ -175,7 +190,7 @@ export function TaskTransferModal({ isOpen, onClose, onSuccess, initialFromUserI
               onChange={(e) => setToUserId(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:text-white font-bold"
             >
-              {INITIAL_USERS.filter((u) => u.id !== fromUserId).map((u) => (
+              {teamUsers.filter((u) => u.id !== fromUserId).map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.full_name} ({u.role} - {u.department_name})
                 </option>

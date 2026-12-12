@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Users2, Plus, Edit2, Trash2, Building2, MapPin, Phone, Mail, UserCheck } from 'lucide-react';
+import { Users2, Plus, Edit2, Trash2, Building2, MapPin, Phone, Mail, UserCheck, ShieldAlert } from 'lucide-react';
 import { useOTDStorage } from '../../hooks/useOTDStorage';
 import { STORAGE_KEYS, setData, generateId, logAuditAction } from '../../services/otdStorageService';
+import { usePagePermission } from '../../utils/permissionUtils';
 
 export function CustomersPage() {
+  const { canView, canEdit, canDelete } = usePagePermission('/sales/customers');
   const customers = useOTDStorage(STORAGE_KEYS.CUSTOMERS, []);
 
   const [showModal, setShowModal] = useState(false);
@@ -23,7 +25,23 @@ export function CustomersPage() {
     status: 'Active'
   });
 
+  if (!canView) {
+    return (
+      <div className="p-8 text-center bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900/50 m-6 shadow-xs max-w-lg mx-auto">
+        <ShieldAlert className="w-12 h-12 text-rose-500 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">Access Denied</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          Aapko Customer Master page dekhne ka access nahi hai.
+        </p>
+      </div>
+    );
+  }
+
   const handleOpenModal = (cust = null) => {
+    if (!canEdit) {
+      alert('You do not have permission to add or edit customers.');
+      return;
+    }
     if (cust) {
       setEditingCust(cust);
       setForm({ ...cust });
@@ -49,6 +67,10 @@ export function CustomersPage() {
 
   const handleSaveCustomer = (e) => {
     e.preventDefault();
+    if (!canEdit) {
+      alert('You do not have permission to modify customers.');
+      return;
+    }
     if (!form.name.trim()) return alert('Customer Name is required');
 
     let updated;
@@ -66,6 +88,10 @@ export function CustomersPage() {
   };
 
   const handleDeleteCustomer = (id) => {
+    if (!canDelete) {
+      alert('You do not have permission to delete customers.');
+      return;
+    }
     if (!window.confirm('Are you sure you want to delete this Customer?')) return;
     const cust = customers.find((c) => c.id === id);
     const updated = customers.filter((c) => c.id !== id);
@@ -83,13 +109,15 @@ export function CustomersPage() {
           </span>
           <h1 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">Customer Master</h1>
         </div>
-        <button
-          onClick={() => handleOpenModal()}
-          className="flex items-center justify-center space-x-1.5 px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>+ Add Customer</span>
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => handleOpenModal()}
+            className="flex items-center justify-center space-x-1.5 px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Add Customer</span>
+          </button>
+        )}
       </div>
 
       {/* Customer List / Empty State */}
@@ -100,13 +128,15 @@ export function CustomersPage() {
           <p className="text-xs text-slate-400 mt-0.5 max-w-sm mx-auto">
             You have not created any customer records yet. Add a customer to begin creating orders.
           </p>
-          <button
-            onClick={() => handleOpenModal()}
-            className="mt-3 inline-flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>+ Add Customer</span>
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => handleOpenModal()}
+              className="mt-3 inline-flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+ Add Customer</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -123,12 +153,16 @@ export function CustomersPage() {
                   </div>
                 </div>
                 <div className="flex space-x-1">
-                  <button onClick={() => handleOpenModal(c)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-indigo-600">
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button onClick={() => handleDeleteCustomer(c.id)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-rose-600">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {canEdit && (
+                    <button onClick={() => handleOpenModal(c)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-indigo-600 cursor-pointer" title="Edit Customer">
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button onClick={() => handleDeleteCustomer(c.id)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-rose-600 cursor-pointer" title="Delete Customer">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 

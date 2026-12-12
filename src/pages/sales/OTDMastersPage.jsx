@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Sliders,
   Plus,
@@ -25,11 +25,17 @@ import {
   generateId,
   logAuditAction,
   getCurrentUser,
-  setCurrentUser
+  setCurrentUser,
+  getData
 } from '../../services/otdStorageService';
+import { userService } from '../../services/userService';
 
 export function OTDMastersPage() {
   const [activeTab, setActiveTab] = useState('sales_vendors');
+
+  useEffect(() => {
+    userService.getUsers().catch(() => {});
+  }, []);
 
   // Master Data Hook Subscriptions
   const salesVendors = useOTDStorage(STORAGE_KEYS.CUSTOMERS, []);
@@ -206,6 +212,19 @@ export function OTDMastersPage() {
       logAuditAction(editingItem ? 'Department Updated' : 'Department Created', 'Master System', editingItem?.id || 'NEW', form);
     } else if (type === 'user') {
       if (!form.name.trim()) return setErrorMsg('User Name is required');
+      if (editingItem) {
+        userService.updateUser(editingItem.id, {
+          ...form,
+          full_name: form.name,
+          employee_id: form.code,
+        }).catch((err) => console.error('Error updating user:', err));
+      } else {
+        userService.createUser({
+          ...form,
+          full_name: form.name,
+          employee_id: form.code,
+        }).catch((err) => console.error('Error creating user:', err));
+      }
       const updated = editingItem
         ? users.map((u) => (u.id === editingItem.id ? { ...u, ...form } : u))
         : [...users, { id: generateId('EMP'), ...form, createdAt: new Date().toISOString() }];
@@ -259,7 +278,10 @@ export function OTDMastersPage() {
 
   const handleDelete = (storageKey, id, label) => {
     if (!window.confirm(`Are you sure you want to delete this ${label}?`)) return;
-    const current = useOTDStorage(storageKey, []);
+    if (storageKey === STORAGE_KEYS.EMPLOYEES) {
+      userService.deleteUser(id).catch((err) => console.error('Error deleting user:', err));
+    }
+    const current = getData(storageKey, []);
     const updated = current.filter((item) => item.id !== id);
     setData(storageKey, updated);
     logAuditAction(`${label} Deleted`, 'Master System', id, {});

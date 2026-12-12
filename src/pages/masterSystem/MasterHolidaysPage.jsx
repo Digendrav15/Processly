@@ -3,8 +3,10 @@ import { Calendar, Plus, Edit2, Trash2, AlertTriangle, ShieldCheck } from 'lucid
 import { useOTDStorage } from '../../hooks/useOTDStorage';
 import { STORAGE_KEYS, setData, generateId, logAuditAction } from '../../services/otdStorageService';
 import { holidayService } from '../../services/holidayService';
+import { usePagePermission } from '../../utils/permissionUtils';
 
 export function MasterHolidaysPage() {
+  const { canEdit, canDelete } = usePagePermission('/master-system/holidays');
   const holidays = useOTDStorage(STORAGE_KEYS.HOLIDAYS, holidayService.getHolidaysSync());
 
   const [showModal, setShowModal] = useState(false);
@@ -17,6 +19,10 @@ export function MasterHolidaysPage() {
   });
 
   const handleOpenModal = (item = null) => {
+    if (!canEdit) {
+      alert('You do not have permission to add or edit holidays.');
+      return;
+    }
     if (item) {
       setEditingItem(item);
       setForm({ ...item });
@@ -56,6 +62,10 @@ export function MasterHolidaysPage() {
   };
 
   const handleDelete = (id) => {
+    if (!canDelete) {
+      alert('You do not have permission to delete holidays.');
+      return;
+    }
     if (!window.confirm('Are you sure you want to delete this Holiday?')) return;
     const item = holidays.find((h) => h.id === id);
     const updated = holidays.filter((h) => h.id !== id);
@@ -79,13 +89,15 @@ export function MasterHolidaysPage() {
           <h1 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">Holidays Master</h1>
         </div>
 
-        <button
-          onClick={() => handleOpenModal()}
-          className="flex items-center space-x-1 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>+ Add Holiday</span>
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => handleOpenModal()}
+            className="flex items-center space-x-1 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Add Holiday</span>
+          </button>
+        )}
       </div>
 
       {/* Main Table */}
@@ -111,12 +123,19 @@ export function MasterHolidaysPage() {
                   <tr key={h.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="px-3 py-1.5 font-semibold">
                       <div className="flex items-center space-x-1">
-                        <button onClick={() => handleOpenModal(h)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button onClick={() => handleDelete(h.id)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors" title="Delete">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canEdit && (
+                          <button onClick={() => handleOpenModal(h)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button onClick={() => handleDelete(h.id)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors" title="Delete">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!canEdit && !canDelete && (
+                          <span className="text-[10px] text-slate-400 italic">Read-only</span>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-1.5 font-bold text-rose-600 dark:text-rose-400 text-[11px]">{h.date}</td>

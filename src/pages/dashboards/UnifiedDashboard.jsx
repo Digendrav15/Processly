@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { taskService } from '../../services/taskService';
+import { userService } from '../../services/userService';
 import { useAuth } from '../../context/AuthContext';
-import { INITIAL_USERS } from '../../services/mockData';
 import { StatusBadge, PriorityBadge } from '../../components/common/StatusBadge';
 import { TaskCompletionModal } from '../../components/tasks/TaskCompletionModal';
 import { TaskDetailModal } from '../../components/tasks/TaskDetailModal';
@@ -41,11 +41,12 @@ export function UnifiedDashboard() {
   const { user, isAdmin, isManager } = useAuth();
   const [allTasks, setAllTasks] = useState([]);
   const [checklistsCount, setChecklistsCount] = useState(0);
+  const [teamMembers, setTeamMembers] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Admin/Manager filter for viewing specific user stats
   const [selectedUserId, setSelectedUserId] = useState('ALL');
-  // Task Type Filter: ALL, checklist, delegation
+  // Task Type Filter: ALL, unique, checklist, delegation
   const [selectedTaskType, setSelectedTaskType] = useState('ALL');
 
   // Modals
@@ -54,6 +55,7 @@ export function UnifiedDashboard() {
 
   useEffect(() => {
     loadTasks();
+    loadTeamMembers();
   }, [user]);
 
   const loadTasks = async () => {
@@ -68,6 +70,21 @@ export function UnifiedDashboard() {
       console.error('Failed to load checklist & delegation dashboard tasks:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadTeamMembers = async () => {
+    try {
+      const users = await userService.getUsers();
+      const realUsers = (users || []).filter(
+        (u) =>
+          !u.id?.startsWith?.('usr-admin-') &&
+          !u.id?.startsWith?.('usr-manager-') &&
+          !u.id?.startsWith?.('usr-emp-')
+      );
+      setTeamMembers(realUsers);
+    } catch (err) {
+      setTeamMembers([]);
     }
   };
 
@@ -92,17 +109,20 @@ export function UnifiedDashboard() {
     scopedTasks = allTasks.filter((t) => t.assigned_to === selectedUserId);
   }
 
-  // Counts for tabs
+  // Counts for tabs (incorporating Unique Tasks)
   const countAll = scopedTasks.length;
-  const countChecklists = scopedTasks.filter((t) => t.type === 'checklist').length;
-  const countDelegations = scopedTasks.filter((t) => t.type === 'delegation').length;
+  const countUnique = scopedTasks.filter((t) => t.type === 'unique' || t.task_code?.startsWith('UNQ-')).length;
+  const countChecklists = scopedTasks.filter((t) => (t.type === 'checklist' || (!t.type && t.frequency !== 'One Time')) && !t.task_code?.startsWith('UNQ-')).length;
+  const countDelegations = scopedTasks.filter((t) => (t.type === 'delegation' || (!t.type && t.frequency === 'One Time')) && !t.task_code?.startsWith('UNQ-')).length;
 
-  // Task Type Filter (Checklist vs Delegation)
+  // Task Type Filter (Unique vs Checklist vs Delegation)
   let displayedTasks = scopedTasks;
-  if (selectedTaskType === 'checklist') {
-    displayedTasks = scopedTasks.filter((t) => t.type === 'checklist');
+  if (selectedTaskType === 'unique') {
+    displayedTasks = scopedTasks.filter((t) => t.type === 'unique' || t.task_code?.startsWith('UNQ-'));
+  } else if (selectedTaskType === 'checklist') {
+    displayedTasks = scopedTasks.filter((t) => (t.type === 'checklist' || (!t.type && t.frequency !== 'One Time')) && !t.task_code?.startsWith('UNQ-'));
   } else if (selectedTaskType === 'delegation') {
-    displayedTasks = scopedTasks.filter((t) => t.type === 'delegation');
+    displayedTasks = scopedTasks.filter((t) => (t.type === 'delegation' || (!t.type && t.frequency === 'One Time')) && !t.task_code?.startsWith('UNQ-'));
   }
 
   // 4 Key Metric Cards Calculations
@@ -148,67 +168,50 @@ export function UnifiedDashboard() {
 
   return (
     <div className="space-y-2.5 pb-6">
-      {/* Clean Compact Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white dark:bg-slate-900 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
+      {/* Clean Compact Header (All top action buttons removed as requested) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white dark:bg-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
         <div className="flex items-center gap-2">
-          <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-extrabold text-[10px] uppercase tracking-wider border border-indigo-200 dark:border-indigo-800/80">
+          <span className="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-extrabold text-[10px] uppercase tracking-wider border border-indigo-200 dark:border-indigo-800/80">
             Checklist & Delegation
           </span>
           <h1 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
             Operational Dashboard
           </h1>
         </div>
-
-        {/* Quick Actions */}
-        <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
-          {(isAdmin || isManager) && (
-            <>
-              <Link
-                to="/checklist/create"
-                className="flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-xs transition-all"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>+ Checklist</span>
-              </Link>
-
-              <Link
-                to="/delegation/create"
-                className="flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white shadow-xs transition-all"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Delegate</span>
-              </Link>
-            </>
-          )}
-
-          <Link
-            to="/my-tasks"
-            className="flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-xs transition-all"
-          >
-            <CheckSquare className="w-3.5 h-3.5 text-emerald-500" />
-            <span>My Tasks</span>
-          </Link>
-        </div>
       </div>
 
-      {/* Operational Highlights Banner */}
+      {/* Operational Highlights Banner: Unique, Checklist, Delegation, Completion */}
       <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="flex items-center space-x-2 text-xs">
+        <Link to="/tasks/unique" className="flex items-center space-x-2 text-xs hover:opacity-80 transition-opacity">
+          <div className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-950/80 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold shrink-0">
+            <Sparkles className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block">
+              Unique Tasks
+            </span>
+            <span className="font-extrabold text-slate-900 dark:text-white truncate block">
+              {countUnique} Tasks
+            </span>
+          </div>
+        </Link>
+
+        <Link to="/tasks/checklist" className="flex items-center space-x-2 text-xs hover:opacity-80 transition-opacity">
           <div className="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0">
             <ListTodo className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block">
-              Recurring Checklists
+              Checklists
             </span>
             <span className="font-extrabold text-slate-900 dark:text-white truncate block">
               {countChecklists} Active • {checklistCompleted} Done
             </span>
           </div>
-        </div>
+        </Link>
 
-        <div className="flex items-center space-x-2 text-xs">
-          <div className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-950/80 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold shrink-0">
+        <Link to="/tasks/delegation" className="flex items-center space-x-2 text-xs hover:opacity-80 transition-opacity">
+          <div className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold shrink-0">
             <UserCheck className="w-4 h-4" />
           </div>
           <div className="min-w-0">
@@ -219,44 +222,30 @@ export function UnifiedDashboard() {
               {countDelegations} Tasks • {delegationCompleted} Done
             </span>
           </div>
-        </div>
+        </Link>
 
-        <div className="flex items-center space-x-2 text-xs">
-          <div className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold shrink-0">
+        <Link to="/checklist/admin-approval" className="flex items-center space-x-2 text-xs hover:opacity-80 transition-opacity">
+          <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold shrink-0">
             <ShieldCheck className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block">
-              Completion Rate
-            </span>
-            <span className="font-extrabold text-emerald-600 dark:text-emerald-400 truncate block">
-              {completionRate}% Completed
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center space-x-2 text-xs">
-          <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold shrink-0">
-            <AlertTriangle className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block">
-              High Priority Pending
+              Admin Approval
             </span>
             <span className="font-extrabold text-amber-600 dark:text-amber-400 truncate block">
-              {highPriorityPending} Urgent
+              Review Submissions
             </span>
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* 2. Interactive Filters: Task Type Switcher & Employee Filter */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         {/* Task Type Filter Pills */}
-        <div className="flex items-center space-x-1 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
+        <div className="flex items-center space-x-1 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex-wrap">
           <button
             onClick={() => setSelectedTaskType('ALL')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
               selectedTaskType === 'ALL'
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -266,8 +255,20 @@ export function UnifiedDashboard() {
           </button>
 
           <button
+            onClick={() => setSelectedTaskType('unique')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+              selectedTaskType === 'unique'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Unique Tasks ({countUnique})</span>
+          </button>
+
+          <button
             onClick={() => setSelectedTaskType('checklist')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
               selectedTaskType === 'checklist'
                 ? 'bg-indigo-600 text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -279,9 +280,9 @@ export function UnifiedDashboard() {
 
           <button
             onClick={() => setSelectedTaskType('delegation')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
               selectedTaskType === 'delegation'
-                ? 'bg-indigo-600 text-white shadow-xs'
+                ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
@@ -290,7 +291,7 @@ export function UnifiedDashboard() {
           </button>
         </div>
 
-        {/* Admin/Manager User Filter */}
+        {/* Admin/Manager User Filter (Real users only, no dummy users) */}
         {(isAdmin || isManager) && (
           <div className="flex items-center space-x-2 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <Filter className="w-4 h-4 text-indigo-600 ml-1.5" />
@@ -301,9 +302,9 @@ export function UnifiedDashboard() {
               className="text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:text-white cursor-pointer"
             >
               <option value="ALL">All Team Members</option>
-              {INITIAL_USERS.map((u) => (
+              {teamMembers.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.full_name} ({u.role} - {u.department_name})
+                  {u.full_name || u.name} ({u.role} - {u.department_name || u.department || 'Operations'})
                 </option>
               ))}
             </select>
@@ -452,16 +453,16 @@ export function UnifiedDashboard() {
             {(isAdmin || isManager) && (
               <div className="flex items-center justify-center space-x-3 pt-2">
                 <Link
-                  to="/checklist/create"
+                  to="/task-assignment"
                   className="px-3 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shadow-xs"
                 >
-                  Create Checklist
+                  Assign Task
                 </Link>
                 <Link
-                  to="/delegation/create"
+                  to="/tasks/unique"
                   className="px-3 py-1.5 text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white rounded-lg shadow-xs"
                 >
-                  Delegate Task
+                  View Unique Tasks
                 </Link>
               </div>
             )}

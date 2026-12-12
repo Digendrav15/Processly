@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { leaveService } from '../../services/leaveService';
-import { INITIAL_USERS } from '../../services/mockData';
+import { userService } from '../../services/userService';
 import { useAuth } from '../../context/AuthContext';
 import { Modal } from '../../components/common/Modal';
 import { Plane, CheckCircle2, XCircle, ArrowRightLeft, UserCheck, Search, Filter, AlertCircle, Clock } from 'lucide-react';
@@ -21,6 +21,19 @@ export function LeaveRequestsPage() {
   // Rejection Modal States
   const [selectedLeaveForRejection, setSelectedLeaveForRejection] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
+  const [teamUsers, setTeamUsers] = useState([]);
+
+  useEffect(() => {
+    const fetchUsers = async () => {
+      try {
+        const uList = await userService.getUsers();
+        setTeamUsers(uList || []);
+      } catch (e) {
+        console.error('Failed to load users in LeaveRequestsPage:', e);
+      }
+    };
+    fetchUsers();
+  }, []);
 
   useEffect(() => {
     loadLeaves();
@@ -46,7 +59,7 @@ export function LeaveRequestsPage() {
     // Default substitute is employee's preferred substitute or fallback
     const defaultSub =
       leave.preferred_substitute_id ||
-      INITIAL_USERS.find((u) => u.id !== leave.user_id)?.id ||
+      teamUsers.find((u) => u.id !== leave.user_id)?.id ||
       '';
     setSelectedSubstituteId(defaultSub);
     setModalError('');
@@ -316,7 +329,7 @@ export function LeaveRequestsPage() {
                   className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:text-white font-bold"
                 >
                   <option value="">Do Not Transfer Tasks (Leave Pending)</option>
-                  {INITIAL_USERS.filter((u) => u.id !== selectedLeaveForApproval.user_id).map((u) => (
+                  {teamUsers.filter((u) => u.id !== selectedLeaveForApproval.user_id).map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.full_name} ({u.role} - {u.department_name})
                     </option>

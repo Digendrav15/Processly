@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { useNotifications } from '../../context/NotificationContext';
 import { useAuth } from '../../context/AuthContext';
 import { formatRelativeTime } from '../../services/notificationService';
@@ -32,12 +33,16 @@ import {
   MessageCircle,
   CornerDownRight,
   User,
+  Calendar,
+  Layers,
 } from 'lucide-react';
 
 export function NotificationsPage() {
   const { user, isAdmin, isManager } = useAuth();
   const {
     notifications,
+    moduleNotifications,
+    moduleUnreadCount,
     unreadCount,
     loading,
     error,
@@ -50,7 +55,7 @@ export function NotificationsPage() {
     addReply,
   } = useNotifications();
 
-  const [activeTab, setActiveTab] = useState('ALL'); // ALL, DRAFTS, SENT, ORDERS, EMAILS, TEXT, MENTIONS
+  const [activeTab, setActiveTab] = useState('ALL'); // ALL, TASKS, LEAVES, MENTIONS, SYSTEM
   const [searchQuery, setSearchQuery] = useState('');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
@@ -64,24 +69,22 @@ export function NotificationsPage() {
 
   const canCompose = isAdmin || isManager;
 
-  // Filtered and searched notifications
+  // Filtered and searched notifications (Module Notifications Only)
   const filteredNotifications = useMemo(() => {
-    return notifications.filter((item) => {
+    return (moduleNotifications || []).filter((item) => {
       // Unread only toggle
       if (unreadOnly && item.is_read) return false;
 
       // Tab Filtering
-      if (activeTab === 'DRAFTS' && item.status !== 'draft') return false;
-      if (activeTab === 'SENT' && item.status !== 'sent') return false;
-      if (activeTab === 'ORDERS' && item.type !== 'order_received') return false;
-      if (activeTab === 'EMAILS' && item.type !== 'email') return false;
-      if (activeTab === 'MENTIONS' && !item.is_targeted) return false;
+      if (activeTab === 'TASKS' && !item.type?.startsWith('task')) return false;
+      if (activeTab === 'LEAVES' && !item.type?.startsWith('leave')) return false;
+      if (activeTab === 'MENTIONS' && !item.is_targeted && item.type !== 'text') return false;
       if (
-        activeTab === 'TEXT' &&
-        item.type !== 'text' &&
-        item.type !== 'support_query' &&
-        item.raw?.message?.type !== 'human' &&
-        item.raw?.message?.type !== 'ai'
+        activeTab === 'SYSTEM' &&
+        item.type !== 'user_login' &&
+        item.type !== 'user_logout' &&
+        item.type !== 'announcement' &&
+        item.type !== 'system'
       ) {
         return false;
       }
@@ -99,20 +102,22 @@ export function NotificationsPage() {
 
       return true;
     });
-  }, [notifications, activeTab, unreadOnly, searchQuery]);
+  }, [moduleNotifications, activeTab, unreadOnly, searchQuery]);
 
-  // Statistics counters
+  // Statistics counters for Module Notifications
   const counts = useMemo(() => {
+    const list = moduleNotifications || [];
     return {
-      all: notifications.length,
-      unread: notifications.filter((n) => !n.is_read).length,
-      drafts: notifications.filter((n) => n.status === 'draft').length,
-      sent: notifications.filter((n) => n.status === 'sent').length,
-      orders: notifications.filter((n) => n.type === 'order_received').length,
-      emails: notifications.filter((n) => n.type === 'email').length,
-      mentions: notifications.filter((n) => n.is_targeted).length,
+      all: list.length,
+      unread: list.filter((n) => !n.is_read).length,
+      tasks: list.filter((n) => n.type?.startsWith('task')).length,
+      leaves: list.filter((n) => n.type?.startsWith('leave')).length,
+      mentions: list.filter((n) => n.is_targeted || n.type === 'text').length,
+      system: list.filter(
+        (n) => n.type === 'user_login' || n.type === 'user_logout' || n.type === 'announcement' || n.type === 'system'
+      ).length,
     };
-  }, [notifications]);
+  }, [moduleNotifications]);
 
   // Copy text helper with timeout
   const handleCopyText = (id, text) => {
@@ -165,6 +170,38 @@ export function NotificationsPage() {
 
   // Type Badge Renderer
   const renderTypeBadge = (type) => {
+    if (type?.startsWith('task')) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+          <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span>📋 Task Alert</span>
+        </span>
+      );
+    }
+    if (type?.startsWith('leave')) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+          <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          <span>✈️ Leave</span>
+        </span>
+      );
+    }
+    if (type === 'announcement' || type === 'system') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+          <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+          <span>📢 System</span>
+        </span>
+      );
+    }
+    if (type === 'user_login' || type === 'user_logout') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800">
+          <User className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+          <span>Session</span>
+        </span>
+      );
+    }
     switch (type) {
       case 'order_received':
         return (
@@ -173,26 +210,12 @@ export function NotificationsPage() {
             <span>📦 Order</span>
           </span>
         );
-      case 'support_query':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800">
-            <Headphones className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-            <span>🎧 Support</span>
-          </span>
-        );
       case 'text':
+      default:
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800">
             <MessageSquare className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-            <span>💬 Text</span>
-          </span>
-        );
-      case 'email':
-      default:
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
-            <Mail className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-            <span>✉️ Email</span>
+            <span>💬 Module Alert</span>
           </span>
         );
     }
@@ -236,6 +259,30 @@ export function NotificationsPage() {
       <ComposeNotificationModal isOpen={isComposeOpen} onClose={() => setIsComposeOpen(false)} />
 
       <div className="max-w-5xl mx-auto space-y-6 pb-12">
+        {/* Notice Banner: Dedicated Mail Center */}
+        <div className="bg-gradient-to-r from-violet-50 to-indigo-50 dark:from-violet-950/40 dark:to-indigo-950/40 p-4 rounded-3xl border border-violet-200 dark:border-violet-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white flex items-center justify-center font-bold shadow-sm shadow-violet-500/20 shrink-0">
+              <Mail className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                Customer Mails & Orders Separation
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Incoming client emails, purchase orders, quotes & drafts are managed in the dedicated <b>Mail & Orders Center</b>.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/mail"
+            className="px-4 py-2 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm shadow-violet-500/20 shrink-0 self-start sm:self-auto"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            <span>Open Mail Center</span>
+          </Link>
+        </div>
+
         {/* Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -245,15 +292,15 @@ export function NotificationsPage() {
               </div>
               <div>
                 <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
-                  <span>Email & Text Notifications</span>
-                  {unreadCount > 0 && (
+                  <span>Module Alerts & Notifications</span>
+                  {counts.unread > 0 && (
                     <span className="px-2.5 py-0.5 text-xs font-black bg-rose-500 text-white rounded-full ring-2 ring-rose-300 dark:ring-rose-950 animate-pulse">
-                      {unreadCount} Unread
+                      {counts.unread} Unread
                     </span>
                   )}
                 </h1>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Realtime notification feed • Direct @ user mentions, replies & AI draft responses
+                  Realtime module feed • Task assignments, leave requests, workflow approvals & team mentions
                 </p>
               </div>
             </div>
@@ -300,7 +347,7 @@ export function NotificationsPage() {
               onClick={fetchNotifications}
               disabled={loading}
               className="p-2 text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs disabled:opacity-50"
-              title="Refresh from Supabase"
+              title="Refresh alerts"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
             </button>
@@ -308,7 +355,7 @@ export function NotificationsPage() {
             {/* Mark All As Read */}
             <button
               onClick={markAllAsRead}
-              disabled={unreadCount === 0}
+              disabled={counts.unread === 0}
               className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/80 rounded-xl text-xs font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
             >
               <CheckCircle2 className="w-4 h-4" />
@@ -320,42 +367,68 @@ export function NotificationsPage() {
         {/* Metrics Row */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 rounded-2xl shadow-xs">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total Messages</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Module Alerts</p>
             <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{counts.all}</p>
           </div>
 
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 rounded-2xl shadow-xs">
             <div className="flex items-center justify-between">
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Unread</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Unread Alerts</p>
               {counts.unread > 0 && <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>}
             </div>
             <p className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">{counts.unread}</p>
           </div>
 
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 rounded-2xl shadow-xs">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Drafts Ready</p>
-            <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">{counts.drafts}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Tasks & Workflow</p>
+            <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">{counts.tasks}</p>
           </div>
 
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 rounded-2xl shadow-xs">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Dispatched / Sent</p>
-            <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{counts.sent}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Leaves & HR</p>
+            <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{counts.leaves}</p>
           </div>
         </div>
 
         {/* Filters & Search Control Bar */}
         <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-          {/* Quick Tabs */}
+          {/* Quick Tabs: Module Notifications Only */}
           <div className="flex items-center space-x-1 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
             <button
               onClick={() => setActiveTab('ALL')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
                 activeTab === 'ALL'
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              All ({counts.all})
+              All Alerts ({counts.all})
+            </button>
+            <button
+              onClick={() => setActiveTab('TASKS')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                activeTab === 'TASKS'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <span>📋 Tasks</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10 font-bold">
+                {counts.tasks}
+              </span>
+            </button>
+            <button
+              onClick={() => setActiveTab('LEAVES')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                activeTab === 'LEAVES'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <span>✈️ Leaves & Approvals</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10 font-bold">
+                {counts.leaves}
+              </span>
             </button>
             <button
               onClick={() => setActiveTab('MENTIONS')}
@@ -366,71 +439,22 @@ export function NotificationsPage() {
               }`}
             >
               <span>🔒 @ Mentions</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10">
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10 font-bold">
                 {counts.mentions}
               </span>
             </button>
             <button
-              onClick={() => setActiveTab('DRAFTS')}
+              onClick={() => setActiveTab('SYSTEM')}
               className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap flex items-center gap-1.5 ${
-                activeTab === 'DRAFTS'
+                activeTab === 'SYSTEM'
                   ? 'bg-amber-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              <span>🟡 Drafts</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10">
-                {counts.drafts}
+              <span>📢 System Alerts</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10 font-bold">
+                {counts.system}
               </span>
-            </button>
-            <button
-              onClick={() => setActiveTab('SENT')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap flex items-center gap-1.5 ${
-                activeTab === 'SENT'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <span>🟢 Sent</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10">
-                {counts.sent}
-              </span>
-            </button>
-            <button
-              onClick={() => setActiveTab('ORDERS')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap flex items-center gap-1.5 ${
-                activeTab === 'ORDERS'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <span>📦 Orders</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10">
-                {counts.orders}
-              </span>
-            </button>
-            <button
-              onClick={() => setActiveTab('EMAILS')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap flex items-center gap-1.5 ${
-                activeTab === 'EMAILS'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <span>✉️ Emails</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/10 dark:bg-white/10">
-                {counts.emails}
-              </span>
-            </button>
-            <button
-              onClick={() => setActiveTab('TEXT')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
-                activeTab === 'TEXT'
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              💬 Text / Chat
             </button>
           </div>
 

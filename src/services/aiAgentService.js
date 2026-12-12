@@ -228,17 +228,14 @@ export function searchEntities(keyword) {
   return hasAny ? results : null;
 }
 
-// N8N Webhook Configuration for Processly Agent
+// N8N Webhook Configuration for Processly Agent (loaded strictly from .env)
 export const N8N_CONFIG = {
   getWebhookUrl() {
-    return (
-      import.meta.env.VITE_N8N_WEBHOOK_URL ||
-      'https://digendrav15.app.n8n.cloud/webhook-test/chat_bot_processly'
-    );
+    return (import.meta.env.VITE_N8N_WEBHOOK_URL || '').trim();
   },
   getProdWebhookUrl() {
     const url = this.getWebhookUrl();
-    return url.replace('/webhook-test/', '/webhook/');
+    return url ? url.replace('/webhook-test/', '/webhook/') : '';
   }
 };
 
@@ -379,6 +376,14 @@ export function resetConversationId() {
 export async function callN8NAgent(userQuery, context = {}) {
   const primaryUrl = N8N_CONFIG.getWebhookUrl();
   const prodUrl = N8N_CONFIG.getProdWebhookUrl();
+
+  if (!primaryUrl) {
+    return {
+      text: '⚠️ **n8n Webhook URL missing:**\n\nPlease `.env` file me `VITE_N8N_WEBHOOK_URL` set karein aur dev server restart karein.',
+      quick_actions: ['Purchase & GRN Status', 'Sales Orders Pipeline', 'My Pending Tasks', 'Full System Summary'],
+      source: 'error'
+    };
+  }
 
   // If user doesn't already have an active conversation, generate valid UUID via browser's built-in crypto.randomUUID()
   const activeConversationId =

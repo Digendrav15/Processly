@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { INITIAL_USERS } from '../../services/mockData';
 import { leaveService } from '../../services/leaveService';
+import { userService } from '../../services/userService';
 import { SYSTEMS_CONFIG } from '../../config/systemsConfig';
 import { TaskCalendarView } from '../../components/calendar/TaskCalendarView';
 import {
@@ -125,6 +125,19 @@ export function ProfilePage() {
   const [advanceSuccess, setAdvanceSuccess] = useState('');
   const [advanceError, setAdvanceError] = useState('');
   const [myAdvances, setMyAdvances] = useState([]);
+  const [teamUsers, setTeamUsers] = useState([]);
+
+  useEffect(() => {
+    const fetchTeam = async () => {
+      try {
+        const uList = await userService.getUsers();
+        setTeamUsers(uList || []);
+      } catch (e) {
+        console.error('Failed to load team members:', e);
+      }
+    };
+    fetchTeam();
+  }, []);
 
   useEffect(() => {
     if (user?.id) {
@@ -137,10 +150,15 @@ export function ProfilePage() {
       }
       loadMyLeaves();
       loadMyAdvances();
-      const fallback = INITIAL_USERS.find((u) => u.id !== user.id);
-      if (fallback) setPreferredSubstituteId(fallback.id);
     }
   }, [user]);
+
+  useEffect(() => {
+    if (teamUsers.length > 0 && !preferredSubstituteId) {
+      const fallback = teamUsers.find((u) => u.id !== user?.id);
+      if (fallback) setPreferredSubstituteId(fallback.id);
+    }
+  }, [teamUsers, user, preferredSubstituteId]);
 
   const loadMyLeaves = async () => {
     try {
@@ -597,7 +615,7 @@ export function ProfilePage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2 text-indigo-600 dark:text-indigo-400">
                 <Calendar className="w-4 h-4" />
-                <h3 className="font-extrabold text-xs uppercase tracking-wider">Date-Wise Task Calendar</h3>
+                <h3 className="font-extrabold text-xs uppercase tracking-wider">Task Calendar</h3>
               </div>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
                 Schedule
@@ -684,7 +702,7 @@ export function ProfilePage() {
                 }`}
             >
               <Calendar className="w-4 h-4 text-indigo-500" />
-              <span>Date-Wise Task Calendar</span>
+              <span>Task Calendar</span>
             </button>
 
             <button
@@ -866,7 +884,7 @@ export function ProfilePage() {
                           onChange={(e) => setPreferredSubstituteId(e.target.value)}
                           className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border rounded-xl font-bold"
                         >
-                          {INITIAL_USERS.filter((u) => u.id !== user?.id).map((u) => (
+                          {teamUsers.filter((u) => u.id !== user?.id).map((u) => (
                             <option key={u.id} value={u.id}>
                               {u.full_name} ({u.role} - {u.department_name})
                             </option>

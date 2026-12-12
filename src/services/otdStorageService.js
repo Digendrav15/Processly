@@ -3,8 +3,6 @@
  * Pure LocalStorage driven implementation. Zero external backend.
  */
 
-import { INITIAL_USERS } from './mockData';
-
 // LocalStorage Keys
 export const STORAGE_KEYS = {
   ORDERS: 'otd_orders',
@@ -174,7 +172,16 @@ export function getCurrentUser() {
   }
 
   // Default fallback user: Admin
-  const defaultUser = INITIAL_USERS[0];
+  const defaultUser = {
+    id: 'admin-default',
+    employee_id: 'EMP-001',
+    full_name: 'Administrator',
+    email: 'admin@processly.com',
+    role: 'ADMIN',
+    userGroup: 'Admin',
+    department_name: 'Management',
+    is_active: true,
+  };
   setData(STORAGE_KEYS.CURRENT_USER, defaultUser);
   return defaultUser;
 }
@@ -193,22 +200,22 @@ export function setCurrentUser(user) {
 // Seed default employees for Master System -> Users if empty
 export function initEmployees() {
   const existing = getData(STORAGE_KEYS.EMPLOYEES, []);
-  if (!existing || existing.length === 0) {
-    const seeded = INITIAL_USERS.map((u) => ({
-      id: u.id,
-      code: u.employee_id,
-      name: u.full_name,
-      email: u.email,
-      mobile: u.mobile,
-      department: u.department_name,
-      designation: u.designation,
-      userGroup: u.userGroup || (u.role === 'ADMIN' ? 'Admin' : u.role === 'MANAGER' ? 'Manager' : 'User'),
-      allowedModules: u.allowedModules || ['checklist'],
-      status: 'Active',
-      createdAt: new Date().toISOString()
-    }));
-    setData(STORAGE_KEYS.EMPLOYEES, seeded);
+  if (existing && existing.length > 0) {
+    return existing;
   }
+  try {
+    const raw = localStorage.getItem('corporate_system_users');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        setData(STORAGE_KEYS.EMPLOYEES, parsed);
+        return parsed;
+      }
+    }
+  } catch (e) {
+    // Ignore JSON error
+  }
+  return [];
 }
 
 // TAT & Planned Completion Calculations

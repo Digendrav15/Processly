@@ -1,10 +1,65 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  normalizeSystemIds,
+  normalizeUserRecord,
+  registerUserTableColumns,
+  runUsersWrite,
+} from './userService';
 
 const AUTH_STORAGE_KEY = 'processly_authenticated_user';
 
+async function verifyPassword(userRecord, inputPassword) {
+  const stored = userRecord?.password_hash ?? userRecord?.password;
+  if (stored === null || stored === undefined || stored === '') {
+    return {
+      valid: false,
+      reason: 'Password is not configured for this account. Please contact your administrator.',
+    };
+  }
+
+  const storedStr = String(stored);
+  const inputStr = String(inputPassword);
+
+  if (storedStr === inputStr) {
+    return { valid: true };
+  }
+
+  // Support SHA-256 hex hashes if stored in password_hash
+  if (/^[a-f0-9]{64}$/i.test(storedStr.trim()) && typeof crypto !== 'undefined' && crypto.subtle) {
+    try {
+      const encoded = new TextEncoder().encode(inputStr);
+      const digest = await crypto.subtle.digest('SHA-256', encoded);
+      const hex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      if (hex.toLowerCase() === storedStr.trim().toLowerCase()) {
+        return { valid: true };
+      }
+    } catch {
+      // Ignore WebCrypto errors and fall through to mismatch
+    }
+  }
+
+  if (/^\$2[aby]\$/i.test(storedStr.trim())) {
+    return {
+      valid: false,
+      reason:
+        'Bcrypt password hashes in password_hash cannot be verified directly from the browser. Use plain text in password_hash or a Supabase RPC check.',
+    };
+  }
+
+  return { valid: false, reason: 'Incorrect password. Please verify and try again.' };
+}
+
+function persistSessionUser(sessionUser) {
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionUser));
+  localStorage.setItem('otd_current_user', JSON.stringify(sessionUser));
+  localStorage.setItem('corporate_system_mock_user', JSON.stringify(sessionUser));
+}
+
 export const authService = {
   /**
-   * Authenticate user with Email or Employee ID and plain-text password from Supabase public.users
+   * Authenticate user with Email or Employee ID and password from Supabase public.users
    */
   async login(identifier, password) {
     if (!identifier || !password) {
@@ -17,11 +72,22 @@ export const authService = {
       throw new Error('Supabase database connection is not configured in .env.');
     }
 
-    // Query Supabase public.users table by email OR employee_id
-    const { data: users, error } = await supabase
+    // Query by email first, then fallback to employee_id (avoids PostgREST .or() filter escaping issues)
+    let { data: users, error } = await supabase
       .from('users')
       .select('*')
-      .or(`email.ilike.${id},employee_id.ilike.${id}`);
+      .ilike('email', id)
+      .limit(1);
+
+    if (!error && (!users || users.length === 0)) {
+      const empLookup = await supabase
+        .from('users')
+        .select('*')
+        .ilike('employee_id', id)
+        .limit(1);
+      users = empLookup.data;
+      error = empLookup.error;
+    }
 
     if (error) {
       console.error('Supabase users query error:', error);
@@ -33,53 +99,35 @@ export const authService = {
     }
 
     const userRecord = users[0];
+    registerUserTableColumns(userRecord);
 
-    // Plain text password comparison
-    if (userRecord.password !== password) {
-      throw new Error('Incorrect password. Please verify and try again.');
+    const check = await verifyPassword(userRecord, password);
+    if (!check.valid) {
+      throw new Error(check.reason);
     }
 
     if (userRecord.is_active === false) {
       throw new Error('Your account has been deactivated. Please contact your system administrator.');
     }
 
-    // Update last_login_at in Supabase
-    try {
-      await supabase
+    // Update only login tracking columns that exist on this public.users table
+    const loginUpdates = {};
+    if ('last_login_at' in userRecord) loginUpdates.last_login_at = new Date().toISOString();
+    if ('failed_login_attempts' in userRecord) loginUpdates.failed_login_attempts = 0;
+    if ('updated_at' in userRecord) loginUpdates.updated_at = new Date().toISOString();
+
+    if (Object.keys(loginUpdates).length > 0) {
+      const { error: updateErr } = await supabase
         .from('users')
-        .update({
-          last_login_at: new Date().toISOString(),
-          failed_login_attempts: 0
-        })
+        .update(loginUpdates)
         .eq('id', userRecord.id);
-    } catch (err) {
-      console.warn('Could not update last_login_at timestamp:', err);
+      if (updateErr) {
+        console.warn('Could not update login timestamp:', updateErr.message);
+      }
     }
 
-    // Normalize user session object for full app compatibility
-    const sessionUser = {
-      id: userRecord.id,
-      employee_id: userRecord.employee_id,
-      full_name: userRecord.full_name,
-      name: userRecord.full_name,
-      email: userRecord.email,
-      phone: userRecord.phone,
-      avatar_url: userRecord.avatar_url,
-      department: userRecord.department,
-      department_name: userRecord.department,
-      designation: userRecord.designation,
-      role: userRecord.role,
-      allowed_systems: userRecord.allowed_systems || [],
-      allowedModules: userRecord.allowed_systems || [],
-      permissions: userRecord.permissions || {},
-      is_active: userRecord.is_active,
-      token_version: userRecord.token_version
-    };
-
-    // Store in localStorage for persistent session
-    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionUser));
-    localStorage.setItem('otd_current_user', JSON.stringify(sessionUser));
-    localStorage.setItem('corporate_system_mock_user', JSON.stringify(sessionUser));
+    const sessionUser = normalizeUserRecord(userRecord);
+    persistSessionUser(sessionUser);
 
     return sessionUser;
   },
@@ -106,21 +154,23 @@ export const authService = {
                 .eq('id', parsed.id)
                 .single();
 
-              if (!error && dbUser && dbUser.is_active) {
-                const refreshed = {
-                  ...dbUser,
-                  name: dbUser.full_name,
-                  allowedModules: dbUser.allowed_systems || []
-                };
-                localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(refreshed));
-                localStorage.setItem('otd_current_user', JSON.stringify(refreshed));
+              if (!error && dbUser) {
+                if (dbUser.is_active === false) {
+                  await this.logout();
+                  return null;
+                }
+                const refreshed = normalizeUserRecord(dbUser);
+                persistSessionUser(refreshed);
                 return refreshed;
               }
             } catch (err) {
               // Return parsed local session if offline
             }
           }
-          return parsed;
+          return {
+            ...parsed,
+            allowedModules: normalizeSystemIds(parsed.allowedModules || parsed.allowed_systems, parsed.role)
+          };
         }
       } catch (e) {
         console.warn('Failed to parse user session:', e);
@@ -145,21 +195,15 @@ export const authService = {
    */
   async updateProfile(userId, updateData) {
     if (isSupabaseConfigured && userId) {
-      const { data, error } = await supabase
-        .from('users')
-        .update(updateData)
-        .eq('id', userId)
-        .select()
-        .single();
+      const payload = {
+        ...updateData,
+        updated_at: new Date().toISOString(),
+      };
+      const { data, error } = await runUsersWrite('update', payload, userId);
 
       if (error) throw error;
-      const updated = {
-        ...data,
-        name: data.full_name,
-        allowedModules: data.allowed_systems || []
-      };
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
-      localStorage.setItem('otd_current_user', JSON.stringify(updated));
+      const updated = normalizeUserRecord(data);
+      persistSessionUser(updated);
       return updated;
     }
 

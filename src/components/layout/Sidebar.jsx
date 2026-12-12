@@ -10,7 +10,11 @@ import { getData as getLTOData, LTO_KEYS } from '../../services/leadToOrderStora
 import { getHRData, HR_KEYS } from '../../services/hrStorageService';
 import { getPettySummary, initPettyData } from '../../services/pettyStorageService';
 import { getDocSubSummary, initDocSubData } from '../../services/docSubStorageService';
-import { getWhatsAppSummary, initWhatsAppSeedData } from '../../services/whatsappStorageService';
+import {
+  getWhatsAppSummary,
+  initWhatsAppSeedData,
+  syncWhatsAppChatsFromDB
+} from '../../services/whatsappStorageService';
 import {
   Building2,
   PanelLeftClose,
@@ -19,6 +23,7 @@ import {
   ChevronRight,
   Layers
 } from 'lucide-react';
+import { hasPagePermission } from '../../utils/permissionUtils';
 
 export function Sidebar() {
   const { user, isAdmin, isManager } = useAuth();
@@ -68,6 +73,7 @@ export function Sidebar() {
       path.startsWith('/tasks') ||
       path.startsWith('/my-tasks') ||
       path.startsWith('/task-assignment') ||
+      path.startsWith('/unique') ||
       path.startsWith('/notifications') ||
       path.startsWith('/calendar') ||
       path.startsWith('/holidays') ||
@@ -182,6 +188,7 @@ export function Sidebar() {
 
   useEffect(() => {
     refreshBadges();
+    syncWhatsAppChatsFromDB();
     const handleStorageUpdate = () => refreshBadges();
 
     window.addEventListener('task_update', handleStorageUpdate);
@@ -373,15 +380,20 @@ export function Sidebar() {
             (item) => item.path === location.pathname || (item.path !== '/dashboard' && location.pathname.startsWith(item.path))
           );
 
-          // Accessible nav items
+          // Accessible nav items: only show pages authorized for this user
           const navItems = sys.navItems.filter((item) => {
             if (item.adminOnly && !isAdmin) return false;
             if (item.requiresSelfAssignOrManager) {
               if (isAdmin || isManager) return true;
-              return user?.self_assign_enabled !== false;
+              if (user?.self_assign_enabled === false) return false;
             }
-            return true;
+            return hasPagePermission(user, item.path, 'view');
           });
+
+          // Hide module completely if non-admin has 0 viewable pages inside it
+          if (!isAdmin && navItems.length === 0) {
+            return null;
+          }
 
           return (
             <div key={sys.id} className="rounded-xl overflow-hidden transition-all">
@@ -454,7 +466,6 @@ export function Sidebar() {
                           return (
                             <NavLink
                               to={subItem.path}
-                              onClick={() => switchSystem(sys.id, false)}
                               className={`flex items-center space-x-2.5 px-2.5 py-1.5 rounded-lg text-xs transition-all group ${isSubActive
                                 ? sysTheme.activeSub
                                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/60'

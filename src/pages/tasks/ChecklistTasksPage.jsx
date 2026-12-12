@@ -11,6 +11,8 @@ export function ChecklistTasksPage() {
       icon={ListTodo}
       badgeText="Recurring Checklist"
       accentColor="indigo"
+      hideHeader={true}
+      hideMetrics={true}
     />
   );
 }

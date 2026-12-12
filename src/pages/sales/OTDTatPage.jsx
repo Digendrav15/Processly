@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Clock, Plus, Edit2, Trash2, AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
+import { Clock, Plus, Edit2, Trash2, AlertTriangle, CheckCircle, XCircle, ShieldAlert } from 'lucide-react';
 import { useOTDStorage } from '../../hooks/useOTDStorage';
 import { STORAGE_KEYS, setData, generateId, logAuditAction } from '../../services/otdStorageService';
+import { usePagePermission } from '../../utils/permissionUtils';
 
 export function OTDTatPage() {
+  const { canView, canEdit, canDelete } = usePagePermission('/master-system/tat');
   const tatConfigs = useOTDStorage(STORAGE_KEYS.TAT, []);
   const systems = useOTDStorage(STORAGE_KEYS.SYSTEMS, []);
   const stages = useOTDStorage(STORAGE_KEYS.STAGES, []);
@@ -20,11 +22,27 @@ export function OTDTatPage() {
     status: 'Active'
   });
 
+  if (!canView) {
+    return (
+      <div className="p-8 text-center bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900/50 m-6 shadow-xs max-w-lg mx-auto">
+        <ShieldAlert className="w-12 h-12 text-rose-500 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">Access Denied</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          Aapko TAT Management page dekhne ka access nahi hai.
+        </p>
+      </div>
+    );
+  }
+
   const availableStages = stages.filter(
     (stg) => stg.status === 'Active' && stg.systemName === form.systemName
   );
 
   const handleOpenModal = (tat = null) => {
+    if (!canEdit) {
+      alert('You do not have permission to add or edit TAT.');
+      return;
+    }
     setErrorMessage('');
     if (tat) {
       setEditingTat(tat);
@@ -58,6 +76,10 @@ export function OTDTatPage() {
 
   const handleSaveTat = (e) => {
     e.preventDefault();
+    if (!canEdit) {
+      alert('You do not have permission to modify TAT.');
+      return;
+    }
     setErrorMessage('');
 
     if (!form.systemName) return setErrorMessage('Please select a System');
@@ -95,6 +117,10 @@ export function OTDTatPage() {
   };
 
   const handleDeleteTat = (id) => {
+    if (!canDelete) {
+      alert('You do not have permission to delete TAT configurations.');
+      return;
+    }
     if (!window.confirm('Are you sure you want to delete this TAT configuration?')) return;
     const tat = tatConfigs.find((t) => t.id === id);
     const updated = tatConfigs.filter((t) => t.id !== id);
@@ -112,14 +138,16 @@ export function OTDTatPage() {
           </span>
           <h1 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">TAT Management</h1>
         </div>
-        <button
-          onClick={() => handleOpenModal()}
-          disabled={systems.length === 0 || stages.length === 0}
-          className="flex items-center space-x-1.5 px-3 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs rounded-lg shadow-xs transition-all self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>+ Add TAT Config</span>
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => handleOpenModal()}
+            disabled={systems.length === 0 || stages.length === 0}
+            className="flex items-center space-x-1.5 px-3 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs rounded-lg shadow-xs transition-all self-start sm:self-auto cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Add TAT Config</span>
+          </button>
+        )}
       </div>
 
       {/* Main Content */}
@@ -179,18 +207,24 @@ export function OTDTatPage() {
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right space-x-2">
-                      <button
-                        onClick={() => handleOpenModal(tat)}
-                        className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-emerald-600 dark:text-emerald-400"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteTat(tat.id)}
-                        className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-rose-600 dark:text-rose-400"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {canEdit && (
+                        <button
+                          onClick={() => handleOpenModal(tat)}
+                          className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-emerald-600 dark:text-emerald-400 cursor-pointer"
+                          title="Edit TAT"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          onClick={() => handleDeleteTat(tat.id)}
+                          className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-rose-600 dark:text-rose-400 cursor-pointer"
+                          title="Delete TAT"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

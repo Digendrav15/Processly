@@ -38,6 +38,8 @@ import {
 import { getCurrentUser } from '../../services/otdStorageService';
 import { MarkDealLostModal } from '../../components/leadToOrders/MarkDealLostModal';
 import { PlannedTh, PlannedTd, HistoryTatTh, HistoryTatTd } from '../../components/common/TatColumns';
+import { usePagePermission } from '../../utils/permissionUtils';
+import { ShieldAlert } from 'lucide-react';
 
 const LEAD_TABS = [
   { id: 'all', label: 'All Leads' },
@@ -75,11 +77,24 @@ const CUSTOMER_TYPES = [
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 
 export function LeadsManagementPage() {
+  const { canView, canEdit, canDelete } = usePagePermission('/lead-to-orders/leads');
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const leads = useLeadStorage(LTO_KEYS.LEADS, []);
   const currentUser = getCurrentUser();
+
+  if (!canView) {
+    return (
+      <div className="p-8 text-center bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900/50 m-6 shadow-xs max-w-lg mx-auto">
+        <ShieldAlert className="w-12 h-12 text-rose-500 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">Access Denied</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          Aapko Leads Management page dekhne ka access nahi hai.
+        </p>
+      </div>
+    );
+  }
 
   // Active Tab
   const activeTab = searchParams.get('tab') || 'all';
@@ -267,6 +282,10 @@ export function LeadsManagementPage() {
 
   // Delete Lead
   const handleDeleteLead = (lead) => {
+    if (!canDelete) {
+      alert('You do not have permission to delete leads.');
+      return;
+    }
     if (window.confirm(`Permanently delete lead ${lead.leadId}?`)) {
       deleteLead(lead.id);
       if (selectedLead?.id === lead.id) {
@@ -363,13 +382,15 @@ export function LeadsManagementPage() {
             Lead Qualification & Stage Control
           </h1>
         </div>
-        <button
-          onClick={handleOpenCreateModal}
-          className="flex items-center space-x-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer transform active:scale-95 shrink-0 self-start sm:self-auto"
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-          <span>+ Create New Lead</span>
-        </button>
+        {canEdit && (
+          <button
+            onClick={handleOpenCreateModal}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer transform active:scale-95 shrink-0 self-start sm:self-auto"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>+ Create New Lead</span>
+          </button>
+        )}
       </div>
 
       {/* Tabs Navigation (10 sub-views) */}
@@ -1192,13 +1213,17 @@ export function LeadsManagementPage() {
 
             {/* Footer Actions */}
             <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
-              <button
-                onClick={() => handleDeleteLead(selectedLead)}
-                className="px-4 py-2 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete Lead</span>
-              </button>
+              {canDelete ? (
+                <button
+                  onClick={() => handleDeleteLead(selectedLead)}
+                  className="px-4 py-2 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Lead</span>
+                </button>
+              ) : (
+                <div />
+              )}
 
               <button
                 onClick={() => setIsDetailModalOpen(false)}

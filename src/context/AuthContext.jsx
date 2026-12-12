@@ -1,22 +1,58 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authService } from '../services/authService';
 import { notificationService } from '../services/notificationService';
+import { normalizeSystemIds } from '../services/userService';
 
 const AuthContext = createContext();
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // Synchronously initialize from cache to prevent blank/loading flash on navigation
+  const [user, setUser] = useState(() => {
+    try {
+      const stored =
+        localStorage.getItem('processly_authenticated_user') ||
+        localStorage.getItem('otd_current_user') ||
+        localStorage.getItem('corporate_system_mock_user');
+      return stored ? JSON.parse(stored) : null;
+    } catch (e) {
+      return null;
+    }
+  });
+  const [loading, setLoading] = useState(() => !user);
 
   useEffect(() => {
-    loadUser();
+    // Background validation without setting loading: true if user is already present
+    loadUser(!user);
 
     const handleSessionUpdate = (e) => {
-      if (e?.detail && typeof e.detail === 'object' && e.detail.id) {
-        setUser(e.detail);
-      } else {
-        loadUser();
+      // Direct session update event with full user object
+      if (e?.type === 'user_session_update') {
+        if (e?.detail && typeof e.detail === 'object' && (e.detail.id || e.detail.email)) {
+          setUser(e.detail);
+          return;
+        }
       }
+
+      // OTD storage updates: ONLY care if it is a session key, ignore general data updates
+      if (e?.type === 'otd_storage_update') {
+        const key = e?.detail?.key;
+        const sessionKeys = ['otd_current_user', 'corporate_system_mock_user', 'processly_authenticated_user'];
+        if (key && !sessionKeys.includes(key)) {
+          return; // Ignore other storage updates (employees, orders, vendors, etc.)
+        }
+      }
+
+      // Cross-tab storage updates: ignore non-session keys
+      if (e?.type === 'storage') {
+        const key = e?.key;
+        const sessionKeys = ['otd_current_user', 'corporate_system_mock_user', 'processly_authenticated_user'];
+        if (key && !sessionKeys.includes(key)) {
+          return;
+        }
+      }
+
+      // Refresh session in background silently (showLoading = false to prevent App unmount)
+      loadUser(false);
     };
 
     window.addEventListener('user_session_update', handleSessionUpdate);
@@ -30,15 +66,17 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  const loadUser = async () => {
-    setLoading(true);
+  const loadUser = async (showLoading = false) => {
+    if (showLoading) setLoading(true);
     try {
       const currentUser = await authService.getCurrentUser();
-      setUser(currentUser);
+      if (currentUser) {
+        setUser(currentUser);
+      }
     } catch (err) {
       console.error('Auth load error:', err);
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   };
 
@@ -47,7 +85,7 @@ export function AuthProvider({ children }) {
     try {
       const loggedUser = await authService.login(email, password);
       setUser(loggedUser);
-      notificationService.notifyLogin(loggedUser);
+      Promise.resolve(notificationService.notifyLogin(loggedUser)).catch(() => {});
       return loggedUser;
     } finally {
       setLoading(false);
@@ -121,30 +159,11 @@ export function AuthProvider({ children }) {
   // Normalize allowed systems from Supabase public.users
   const allowedModules = React.useMemo(() => {
     if (isAdmin) {
-      return [
-        'checklist',
-        'sales',
-        'master-system',
-        'purchase',
-        'lead-to-orders',
-        'hr',
-        'petty-expenses',
-        'doc-subscription',
-        'whatsapp',
-        'inventory',
-        'mis-summary'
-      ];
+      return normalizeSystemIds(null, 'SUPER_ADMIN');
     }
-    const raw = user?.allowed_systems || user?.allowedModules || ['tasks'];
-    return raw.map((id) => {
-      if (id === 'tasks') return 'checklist';
-      if (id === 'petty_expenses') return 'petty-expenses';
-      if (id === 'lead_to_orders') return 'lead-to-orders';
-      if (id === 'doc_subscription') return 'doc-subscription';
-      if (id === 'mis_summary') return 'mis-summary';
-      return id;
-    });
-  }, [user, isAdmin]);
+    const raw = user?.allowedModules || user?.allowed_systems || ['tasks'];
+    return normalizeSystemIds(raw, userRole);
+  }, [user, isAdmin, userRole]);
 
   const value = {
     user,

@@ -1,44 +1,43 @@
 import React, { useState, useMemo } from 'react';
 import {
   Search,
-  Filter,
-  Check,
-  CheckCheck,
-  User,
   Users,
-  Clock,
-  Tag,
-  Circle,
   MessageSquare,
-  ShieldCheck,
-  DollarSign
+  Plus,
+  RefreshCw
 } from 'lucide-react';
+import { buildDefaultAvatar } from '../../services/whatsappStorageService';
 
 export default function ChatList({
   chats,
   selectedChatId,
   onSelectChat,
-  currentUserName = 'Vikramaditya Sharma'
+  onNewChat,
+  onNewGroup,
+  onRefresh,
+  isRefreshing = false,
+  businessProfile = null,
+  onOpenBusinessProfile
 }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'unread' | 'assigned' | 'closed'
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'unread' | 'groups' | 'closed'
 
   // Tab counters
   const counts = useMemo(() => {
     let unread = 0;
-    let assigned = 0;
+    let groups = 0;
     let closed = 0;
 
     chats.forEach((c) => {
       if ((c.unreadCount || 0) > 0) unread++;
-      if (c.assignedTo && c.assignedTo !== 'Unassigned') assigned++;
+      if (c.isGroup && c.status !== 'closed') groups++;
       if (c.status === 'closed') closed++;
     });
 
     return {
       all: chats.filter((c) => c.status !== 'closed').length,
       unread,
-      assigned,
+      groups,
       closed
     };
   }, [chats]);
@@ -50,7 +49,7 @@ export default function ChatList({
       if (activeTab === 'unread' && (!chat.unreadCount || chat.unreadCount === 0)) {
         return false;
       }
-      if (activeTab === 'assigned' && (!chat.assignedTo || chat.assignedTo === 'Unassigned')) {
+      if (activeTab === 'groups' && !chat.isGroup) {
         return false;
       }
       if (activeTab === 'closed' && chat.status !== 'closed') {
@@ -111,15 +110,76 @@ export default function ChatList({
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 select-none">
+      {/* Official WhatsApp Business Profile Bar */}
+      <div className="px-3.5 py-2.5 bg-slate-50/90 dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={onOpenBusinessProfile}
+          className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-85 transition-opacity cursor-pointer"
+          title="Open WhatsApp Business Profile"
+        >
+          <img
+            src={
+              businessProfile?.profilePictureUrl ||
+              buildDefaultAvatar(businessProfile?.verifiedName || 'WhatsApp Business')
+            }
+            alt={businessProfile?.verifiedName || 'Business Profile'}
+            className="w-9 h-9 rounded-full object-cover border border-emerald-500 shrink-0"
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+              {businessProfile?.verifiedName || 'WhatsApp Business'}
+            </p>
+            <p className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 truncate">
+              {businessProfile?.displayPhoneNumber || 'View Business Profile'}
+            </p>
+          </div>
+        </button>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {onNewGroup && (
+            <button
+              type="button"
+              onClick={onNewGroup}
+              className="p-2 rounded-xl bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 dark:hover:bg-teal-900/60 text-teal-700 dark:text-teal-300 transition-colors cursor-pointer"
+              title="Create WhatsApp Group"
+            >
+              <Users className="w-4 h-4" />
+            </button>
+          )}
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer disabled:opacity-50"
+              title="Sync Chats from Supabase"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+          {onNewChat && (
+            <button
+              type="button"
+              onClick={onNewChat}
+              className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
+              title="New WhatsApp Chat"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Search Header */}
       <div className="p-3 space-y-2 border-b border-slate-100 dark:border-slate-800">
-        <div className="relative">
+        <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search or start new chat..."
+            placeholder="Search chats, numbers or groups..."
             className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl border border-transparent focus:border-emerald-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors placeholder:text-slate-400"
           />
         </div>
@@ -154,14 +214,15 @@ export default function ChatList({
           </button>
 
           <button
-            onClick={() => setActiveTab('assigned')}
-            className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeTab === 'assigned'
-                ? 'bg-emerald-600 text-white shadow-xs'
+            onClick={() => setActiveTab('groups')}
+            className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1 ${
+              activeTab === 'groups'
+                ? 'bg-teal-600 text-white shadow-xs'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
-            Assigned ({counts.assigned})
+            <Users className="w-3 h-3" />
+            <span>Groups ({counts.groups})</span>
           </button>
 
           <button
@@ -200,15 +261,21 @@ export default function ChatList({
                     : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                 }`}
               >
-                {/* Customer Profile Avatar */}
+                {/* Customer / Group Profile Avatar */}
                 <div className="relative flex-shrink-0">
                   <img
-                    src={chat.avatar}
+                    src={chat.avatar || buildDefaultAvatar(chat.name)}
                     alt={chat.name}
                     className="w-11 h-11 rounded-full object-cover border border-slate-200 dark:border-slate-700"
                   />
-                  {chat.status === 'open' && (
-                    <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900" />
+                  {chat.isGroup ? (
+                    <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-teal-600 text-white border-2 border-white dark:border-slate-900 flex items-center justify-center">
+                      <Users className="w-2.5 h-2.5" />
+                    </span>
+                  ) : (
+                    chat.status === 'open' && (
+                      <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900" />
+                    )
                   )}
                 </div>
 
@@ -235,9 +302,11 @@ export default function ChatList({
                     </span>
                   </div>
 
-                  {/* Company Name */}
+                  {/* Phone or Group Members Subtitle */}
                   <p className="text-[11px] text-slate-400 truncate mb-1">
-                    {chat.company}
+                    {chat.isGroup
+                      ? `${chat.groupMembers?.length || 0} members${chat.groupDescription ? ` • ${chat.groupDescription}` : ''}`
+                      : chat.phone}
                   </p>
 
                   {/* Message Snippet & Unread Pill */}
@@ -259,25 +328,21 @@ export default function ChatList({
                     )}
                   </div>
 
-                  {/* Tags & Assigned Agent Chip */}
-                  <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                    {chat.tags?.slice(0, 2).map((tag) => (
-                      <span
-                        key={tag}
-                        className={`text-[9px] font-bold px-1.5 py-0.2 rounded-md ${getTagColor(
-                          tag
-                        )}`}
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                    {chat.assignedTo && chat.assignedTo !== 'Unassigned' && (
-                      <span className="text-[9px] font-medium text-slate-400 flex items-center gap-0.5 ml-auto truncate max-w-[100px]">
-                        <User className="w-2.5 h-2.5 text-slate-400" />
-                        <span className="truncate">{chat.assignedTo}</span>
-                      </span>
-                    )}
-                  </div>
+                  {/* Tags */}
+                  {chat.tags?.length > 0 && (
+                    <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                      {chat.tags.slice(0, 2).map((tag) => (
+                        <span
+                          key={tag}
+                          className={`text-[9px] font-bold px-1.5 py-0.2 rounded-md ${getTagColor(
+                            tag
+                          )}`}
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             );

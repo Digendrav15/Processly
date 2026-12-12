@@ -122,7 +122,52 @@ export function NotificationProvider({ children }) {
     return notifications.filter((n) => notificationService.isNotificationVisibleToUser(n, user));
   }, [notifications, user]);
 
+  // MODULE NOTIFICATIONS ONLY (Tasks, workflow, leave requests/approvals, module updates, session alerts)
+  const moduleNotifications = React.useMemo(() => {
+    return visibleNotifications.filter((n) => notificationService.isModuleNotification(n));
+  }, [visibleNotifications]);
+
+  const moduleUnreadCount = React.useMemo(() => {
+    return moduleNotifications.filter((n) => !n.is_read).length;
+  }, [moduleNotifications]);
+
+  // MAIL & ORDER ITEMS (All Mails, Orders, Sent, Draft)
+  const mailItems = React.useMemo(() => {
+    return visibleNotifications.filter((n) => notificationService.isMailItem(n));
+  }, [visibleNotifications]);
+
+  // Orders tab items (both order received notifications and order communications)
+  const orderItems = React.useMemo(() => {
+    return mailItems.filter((n) => notificationService.isOrderNotification(n));
+  }, [mailItems]);
+
+  // Sent mail items
+  const sentMailItems = React.useMemo(() => {
+    return mailItems.filter((n) => notificationService.isSentMail(n));
+  }, [mailItems]);
+
+  // Draft mail items
+  const draftMailItems = React.useMemo(() => {
+    return mailItems.filter((n) => notificationService.isDraftMail(n));
+  }, [mailItems]);
+
+  // Unread count specifically for Mails & Orders
+  const mailUnreadCount = React.useMemo(() => {
+    return mailItems.filter((n) => !n.is_read).length;
+  }, [mailItems]);
+
   const unreadCount = visibleNotifications.filter((n) => !n.is_read).length;
+
+  const sendMail = async (mailParams) => {
+    const result = await notificationService.sendMail({
+      ...mailParams,
+      senderEmail: user?.email || mailParams.senderEmail || 'admin@processly.com',
+    });
+    if (result) {
+      setNotifications((prev) => [result, ...prev]);
+    }
+    return result;
+  };
 
   return (
     <NotificationContext.Provider
@@ -130,6 +175,14 @@ export function NotificationProvider({ children }) {
         notifications: visibleNotifications,
         allNotifications: notifications,
         unreadCount,
+        moduleNotifications,
+        moduleUnreadCount,
+        mailItems,
+        orderItems,
+        sentMailItems,
+        draftMailItems,
+        mailUnreadCount,
+        sendMail,
         loading,
         error,
         realtimeStatus,

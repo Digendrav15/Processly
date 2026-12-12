@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { Building2, Plus, Edit2, Trash2 } from 'lucide-react';
 import { useOTDStorage } from '../../hooks/useOTDStorage';
 import { STORAGE_KEYS, setData, generateId, logAuditAction } from '../../services/otdStorageService';
+import { usePagePermission } from '../../utils/permissionUtils';
 
 export function MasterDepartmentsPage() {
+  const { canEdit, canDelete } = usePagePermission('/master-system/departments');
   const departments = useOTDStorage(STORAGE_KEYS.DEPARTMENTS, []);
 
   const [showModal, setShowModal] = useState(false);
@@ -11,6 +13,10 @@ export function MasterDepartmentsPage() {
   const [form, setForm] = useState({ code: '', name: '', headName: '', status: 'Active' });
 
   const handleOpenModal = (item = null) => {
+    if (!canEdit) {
+      alert('You do not have permission to add or edit departments.');
+      return;
+    }
     if (item) {
       setEditingItem(item);
       setForm({ ...item });
@@ -45,6 +51,10 @@ export function MasterDepartmentsPage() {
   };
 
   const handleDelete = (id) => {
+    if (!canDelete) {
+      alert('You do not have permission to delete departments.');
+      return;
+    }
     if (!window.confirm('Are you sure you want to delete this Department?')) return;
     const item = departments.find((d) => d.id === id);
     const updated = departments.filter((d) => d.id !== id);
@@ -63,13 +73,15 @@ export function MasterDepartmentsPage() {
           <h1 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">Department Master</h1>
         </div>
 
-        <button
-          onClick={() => handleOpenModal()}
-          className="flex items-center space-x-1 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>+ Add Department</span>
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => handleOpenModal()}
+            className="flex items-center space-x-1 px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-lg shadow-xs transition-all cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Add Department</span>
+          </button>
+        )}
       </div>
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
@@ -94,12 +106,19 @@ export function MasterDepartmentsPage() {
                   <tr key={d.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="px-3 py-1.5 font-semibold">
                       <div className="flex items-center space-x-1">
-                        <button onClick={() => handleOpenModal(d)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button onClick={() => handleDelete(d.id)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors" title="Delete">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canEdit && (
+                          <button onClick={() => handleOpenModal(d)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-indigo-600 transition-colors" title="Edit">
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button onClick={() => handleDelete(d.id)} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 hover:text-rose-600 transition-colors" title="Delete">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!canEdit && !canDelete && (
+                          <span className="text-[10px] text-slate-400 italic">Read-only</span>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-1.5 font-mono font-bold text-indigo-600 dark:text-indigo-400 text-[11px]">{d.code}</td>
