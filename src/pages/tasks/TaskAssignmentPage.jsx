@@ -8,8 +8,10 @@ import { userService } from '../../services/userService';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge, PriorityBadge } from '../../components/common/StatusBadge';
 import { formatDate } from '../../lib/utils';
-import { Plus, Edit2, Trash2, Search, Users, Check, ChevronDown, X, AlertCircle, Clock, History as HistoryIcon, Sparkles, ListTodo, UserCheck } from 'lucide-react';
+import { Plus, Edit2, Trash2, Search, Users, Check, ChevronDown, X, AlertCircle, Clock, History as HistoryIcon, Sparkles, ListTodo, UserCheck, Upload, Calendar } from 'lucide-react';
 import { PlannedTh, PlannedTd, HistoryTatTh, HistoryTatTd } from '../../components/common/TatColumns';
+import { BulkTaskUploadModal } from '../../components/tasks/BulkTaskUploadModal';
+import { workingCalendarService, formatDateYYYYMMDD } from '../../services/workingCalendarService';
 
 export function TaskAssignmentPage() {
   const { user } = useAuth();
@@ -30,11 +32,15 @@ export function TaskAssignmentPage() {
   const [selectedDoerIds, setSelectedDoerIds] = useState([]);
   const [priority, setPriority] = useState('Medium');
   const [frequency, setFrequency] = useState(urlType === 'checklist' ? 'Daily' : 'One Time');
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
+  const [customIntervalDays, setCustomIntervalDays] = useState(2);
+  const [eventName, setEventName] = useState('');
+  const [startDate, setStartDate] = useState(formatDateYYYYMMDD(new Date()));
   const [dueDate, setDueDate] = useState('');
   const [requiredAttachment, setRequiredAttachment] = useState(false);
   const [reminderEnabled, setReminderEnabled] = useState(true);
   const [formError, setFormError] = useState('');
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const calConfig = workingCalendarService.getConfig();
 
   // Doer Dropdown Popover State
   const [showDoerDropdown, setShowDoerDropdown] = useState(false);
@@ -111,7 +117,9 @@ export function TaskAssignmentPage() {
     setSelectedDoerIds([]);
     setPriority('Medium');
     setFrequency(chosenType === 'checklist' ? 'Daily' : 'One Time');
-    setStartDate(new Date().toISOString().split('T')[0]);
+    setCustomIntervalDays(2);
+    setEventName('');
+    setStartDate(formatDateYYYYMMDD(new Date()));
     setDueDate('');
     setRequiredAttachment(false);
     setReminderEnabled(true);
@@ -129,8 +137,10 @@ export function TaskAssignmentPage() {
     setSelectedDoerIds([t.assigned_to]);
     setPriority(t.priority || 'Medium');
     setFrequency(t.frequency || (t.type === 'delegation' ? 'One Time' : 'Daily'));
-    setStartDate(t.start_date ? t.start_date.split('T')[0] : new Date().toISOString().split('T')[0]);
-    setDueDate(t.due_date ? new Date(t.due_date).toISOString().slice(0, 16) : '');
+    setCustomIntervalDays(t.custom_interval_days || 2);
+    setEventName(t.event_name || '');
+    setStartDate(t.start_date ? formatDateYYYYMMDD(t.start_date) : formatDateYYYYMMDD(new Date()));
+    setDueDate(t.due_date ? `${formatDateYYYYMMDD(t.due_date)}T12:00` : '');
     setRequiredAttachment(Boolean(t.required_attachment));
     setReminderEnabled(Boolean(t.reminder_enabled));
     setFormError('');
@@ -176,8 +186,10 @@ export function TaskAssignmentPage() {
             department_name: deptName,
             priority,
             frequency,
+            custom_interval_days: customIntervalDays,
+            event_name: eventName,
             start_date: startDate,
-            due_date: new Date(dueDate).toISOString(),
+            due_date: formatDateYYYYMMDD(dueDate),
             required_attachment: requiredAttachment,
             reminder_enabled: reminderEnabled,
           },
@@ -199,6 +211,8 @@ export function TaskAssignmentPage() {
             doers: doerObjs,
             priority,
             frequency,
+            custom_interval_days: customIntervalDays,
+            event_name: eventName,
             start_date: startDate,
             due_date: dueDate,
             required_attachment: requiredAttachment,
@@ -272,6 +286,15 @@ export function TaskAssignmentPage() {
               <span>History ({historyTasks.length})</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setIsUploadModalOpen(true)}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-xs transition-all cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Upload Tasks</span>
+          </button>
 
           <button
             onClick={handleOpenCreateModal}
@@ -596,6 +619,8 @@ export function TaskAssignmentPage() {
               <input
                 type="date"
                 required
+                min={calConfig.startDate}
+                max={calConfig.endDate}
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:text-white"
@@ -607,6 +632,7 @@ export function TaskAssignmentPage() {
               <input
                 type="datetime-local"
                 required
+                max={`${calConfig.endDate}T23:59`}
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none dark:text-white"
@@ -628,6 +654,63 @@ export function TaskAssignmentPage() {
               </select>
             </div>
           </div>
+
+          {frequency === 'Custom' && (
+            <div className="p-3 bg-purple-50/70 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/60 rounded-xl">
+              <label className="block text-xs font-bold text-purple-800 dark:text-purple-300 mb-1">
+                Custom Interval (Repeat Every X Days) *
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                value={customIntervalDays}
+                onChange={(e) => setCustomIntervalDays(Math.max(1, Number.parseInt(e.target.value, 10) || 1))}
+                className="w-full sm:w-48 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-700 rounded-lg font-mono dark:text-white"
+              />
+            </div>
+          )}
+
+          {frequency === 'Event Based' && (
+            <div className="p-3 bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/60 rounded-xl">
+              <label className="block text-xs font-bold text-sky-800 dark:text-sky-300 mb-1">
+                Event Trigger Name
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. New Joiner Onboarding, Purchase Dispatch, Server Alert"
+                value={eventName}
+                onChange={(e) => setEventName(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-700 rounded-lg dark:text-white"
+              />
+            </div>
+          )}
+
+          {(() => {
+            const checkTarget = isDelegationFrequency(frequency) ? (dueDate || startDate) : startDate;
+            if (!checkTarget) return null;
+            const preview = workingCalendarService.resolveScheduledDate(checkTarget, frequency);
+            return (
+              <div
+                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-[11px] font-semibold border ${
+                  preview.isMissing
+                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                    : preview.wasAdjusted || preview.skipDay
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                    : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {preview.isMissing
+                    ? `Calendar Limit Reached (${calConfig.endDate}). Extend Task Calendar manually to schedule beyond ${calConfig.endDate}.`
+                    : preview.wasAdjusted || preview.skipDay
+                    ? preview.adjustReason
+                    : `Task Calendar Valid (${calConfig.startDate} to ${calConfig.endDate}) — Week Offs skipped, Holidays shifted 1 day prior.`}
+                </span>
+              </div>
+            );
+          })()}
 
           {/* Toggles */}
           <div className="grid grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
@@ -675,6 +758,12 @@ export function TaskAssignmentPage() {
           </div>
         </form>
       </Modal>
+
+      <BulkTaskUploadModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        onSuccess={() => loadTasks()}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { taskService } from '../../services/taskService';
 import { useAuth } from '../../context/AuthContext';
 import { TaskDetailModal } from '../tasks/TaskDetailModal';
@@ -18,29 +18,27 @@ import {
   subWeeks,
   addDays,
   subDays,
-  startOfDay,
-  endOfDay
 } from 'date-fns';
 import {
   ChevronLeft,
   ChevronRight,
-  Calendar as CalendarIcon,
   PartyPopper,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
   Sparkles,
   ListTodo,
   UserCheck,
   Eye,
   Edit3,
   CalendarDays,
-  Filter
+  Filter,
+  Lock,
+  CalendarPlus,
+  X
 } from 'lucide-react';
 import { getStatusBadgeStyle } from '../../lib/utils';
 import { useOTDStorage } from '../../hooks/useOTDStorage';
 import { STORAGE_KEYS } from '../../services/otdStorageService';
 import { holidayService } from '../../services/holidayService';
+import { workingCalendarService, parseLocalDate, formatDateYYYYMMDD } from '../../services/workingCalendarService';
 
 export function TaskCalendarView({ embedded = false }) {
   const { user, isAdmin, isManager } = useAuth();
@@ -54,14 +52,30 @@ export function TaskCalendarView({ embedded = false }) {
   // Modal States
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [selectedTaskForUpdate, setSelectedTaskForUpdate] = useState(null);
+  const [calConfig, setCalConfig] = useState(() => workingCalendarService.getConfig());
+  const [showExtendModal, setShowExtendModal] = useState(false);
+  const [extendEndDate, setExtendEndDate] = useState(() => calConfig.endDate);
+  const [isExtending, setIsExtending] = useState(false);
 
   const holidays = useOTDStorage(STORAGE_KEYS.HOLIDAYS, holidayService.getHolidaysSync());
 
   useEffect(() => {
-    loadTasks();
-  }, [user]);
+    workingCalendarService.syncFromSupabase().then((cfg) => {
+      if (cfg) {
+        setCalConfig(cfg);
+        setExtendEndDate(cfg.endDate);
+      }
+    });
+    const onCalUpdate = (e) => {
+      const cfg = e?.detail || workingCalendarService.getConfig();
+      setCalConfig(cfg);
+      setExtendEndDate(cfg.endDate);
+    };
+    window.addEventListener('working_calendar_updated', onCalUpdate);
+    return () => window.removeEventListener('working_calendar_updated', onCalUpdate);
+  }, []);
 
-  const loadTasks = async () => {
+  const loadTasks = useCallback(async () => {
     setLoading(true);
     try {
       // User only sees their tasks unless Admin/Manager
@@ -74,7 +88,11 @@ export function TaskCalendarView({ embedded = false }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, isAdmin, isManager]);
+
+  useEffect(() => {
+    loadTasks();
+  }, [loadTasks]);
 
   // Filter tasks by classification type
   const filteredTasks = useMemo(() => {
@@ -111,11 +129,39 @@ export function TaskCalendarView({ embedded = false }) {
     return [currentDate];
   }, [currentDate, viewMode]);
 
-  // Stepper Handlers
+  const maxCalDate = useMemo(() => parseLocalDate(calConfig.endDate) || new Date(), [calConfig.endDate]);
+
+  const canGoNext = useMemo(() => {
+    if (viewMode === 'Month') return startOfMonth(addMonths(currentDate, 1)) <= maxCalDate;
+    if (viewMode === 'Week') return startOfWeek(addWeeks(currentDate, 1)) <= maxCalDate;
+    return addDays(currentDate, 1) <= maxCalDate;
+  }, [currentDate, viewMode, maxCalDate]);
+
+  // Stepper Handlers (strictly enforces Task Calendar endDate limit)
   const handleNext = () => {
+    if (!canGoNext) return;
     if (viewMode === 'Month') setCurrentDate(addMonths(currentDate, 1));
     else if (viewMode === 'Week') setCurrentDate(addWeeks(currentDate, 1));
     else setCurrentDate(addDays(currentDate, 1));
+  };
+
+  const handleExtendCalendar = async (e) => {
+    e.preventDefault();
+    if (!extendEndDate) return;
+    setIsExtending(true);
+    try {
+      const updated = await workingCalendarService.extendCalendarRange(
+        extendEndDate,
+        calConfig.weeklyOffDays,
+        user?.full_name || 'Admin'
+      );
+      setCalConfig(updated);
+      setShowExtendModal(false);
+    } catch (err) {
+      alert(err.message || 'Failed to extend Task Calendar.');
+    } finally {
+      setIsExtending(false);
+    }
   };
 
   const handlePrev = () => {
@@ -130,10 +176,15 @@ export function TaskCalendarView({ embedded = false }) {
     setSelectedDay(now);
   };
 
-  // Tasks due on selected date
+  // Tasks due on selected date (strictly empty outside calendar endDate)
+  const selectedDayFormatted = format(selectedDay, 'yyyy-MM-dd');
+  const selectedDayWithinLimit = selectedDayFormatted <= calConfig.endDate;
+  const selectedDayIsWeekOff = workingCalendarService.isWeekOffOnlyDate(selectedDay);
+
   const selectedDayTasks = useMemo(() => {
-    return filteredTasks.filter((t) => isSameDay(new Date(t.due_date), selectedDay));
-  }, [filteredTasks, selectedDay]);
+    if (!selectedDayWithinLimit) return [];
+    return filteredTasks.filter((t) => t.due_date && isSameDay(parseLocalDate(t.due_date) || new Date(t.due_date), selectedDay));
+  }, [filteredTasks, selectedDay, selectedDayWithinLimit]);
 
   const selectedDayHoliday = useMemo(() => {
     const formatted = format(selectedDay, 'yyyy-MM-dd');
@@ -194,8 +245,9 @@ export function TaskCalendarView({ embedded = false }) {
               </button>
               <button
                 onClick={handleNext}
-                className="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors cursor-pointer"
-                title="Next"
+                disabled={!canGoNext}
+                className="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                title={canGoNext ? 'Next' : `Calendar Limit Reached (${calConfig.endDate}). Click Extend Calendar to go further.`}
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -204,6 +256,18 @@ export function TaskCalendarView({ embedded = false }) {
             <span className="text-xs font-black text-slate-800 dark:text-slate-200 px-2 py-1 bg-slate-50 dark:bg-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-700">
               {format(currentDate, viewMode === 'Day' ? 'EEEE, d MMMM yyyy' : 'MMMM yyyy')}
             </span>
+
+            {(isAdmin || isManager) && (
+              <button
+                type="button"
+                onClick={() => setShowExtendModal(true)}
+                title={`Calendar Range: ${calConfig.startDate} to ${calConfig.endDate}`}
+                className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 cursor-pointer"
+              >
+                <CalendarPlus className="w-3.5 h-3.5" />
+                <span>Extend ({calConfig.endDate})</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -276,24 +340,34 @@ export function TaskCalendarView({ embedded = false }) {
           {/* Days Cells */}
           <div className={`grid grid-cols-7 auto-rows-fr divide-x divide-y divide-slate-100 dark:divide-slate-800 ${viewMode === 'Month' ? 'min-h-[520px]' : 'min-h-[300px]'}`}>
             {days.map((day) => {
-              const dayTasks = filteredTasks.filter((t) => isSameDay(new Date(t.due_date), day));
+              const dayFormatted = format(day, 'yyyy-MM-dd');
+              const isBeyondLimit = dayFormatted > calConfig.endDate;
+              const isWeekOff = workingCalendarService.isWeekOffOnlyDate(day);
+              const dayTasks = isBeyondLimit
+                ? []
+                : filteredTasks.filter((t) => t.due_date && isSameDay(parseLocalDate(t.due_date) || new Date(t.due_date), day));
               const isCurrentMonth = isSameMonth(day, currentDate);
               const isToday = isSameDay(day, new Date());
               const isSelected = isSameDay(day, selectedDay);
-              const dayFormatted = format(day, 'yyyy-MM-dd');
               const dayHoliday = holidays.find((h) => {
-                const hDate = (h.date || '').split('T')[0];
+                const hDate = formatDateYYYYMMDD(h.date || h.holiday_date);
                 return hDate === dayFormatted && h.status !== 'Inactive';
               });
 
               return (
                 <div
                   key={day.toString()}
-                  onClick={() => setSelectedDay(day)}
-                  className={`p-1.5 sm:p-2 min-h-[90px] sm:min-h-[105px] transition-all cursor-pointer ${
-                    !isCurrentMonth ? 'bg-slate-50/50 dark:bg-slate-950/40 text-slate-400' : 'bg-white dark:bg-slate-900'
-                  } ${dayHoliday ? 'bg-rose-50/30 dark:bg-rose-950/20' : ''} ${
-                    isSelected ? 'ring-2 ring-indigo-500 ring-inset bg-indigo-50/30 dark:bg-indigo-950/20' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                  onClick={() => !isBeyondLimit && setSelectedDay(day)}
+                  className={`p-1.5 sm:p-2 min-h-[90px] sm:min-h-[105px] transition-all ${
+                    isBeyondLimit
+                      ? 'bg-slate-100/80 dark:bg-slate-950/80 text-slate-400 opacity-45 cursor-not-allowed'
+                      : !isCurrentMonth
+                      ? 'bg-slate-50/50 dark:bg-slate-950/40 text-slate-400 cursor-pointer'
+                      : isWeekOff
+                      ? 'bg-amber-50/35 dark:bg-amber-950/15 cursor-pointer'
+                      : 'bg-white dark:bg-slate-900 cursor-pointer'
+                  } ${dayHoliday && !isBeyondLimit ? 'bg-rose-50/40 dark:bg-rose-950/20' : ''} ${
+                    isSelected && !isBeyondLimit ? 'ring-2 ring-indigo-500 ring-inset bg-indigo-50/30 dark:bg-indigo-950/20' : !isBeyondLimit ? 'hover:bg-slate-50 dark:hover:bg-slate-800/40' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
@@ -308,11 +382,19 @@ export function TaskCalendarView({ embedded = false }) {
                     >
                       {format(day, 'd')}
                     </span>
-                    {dayTasks.length > 0 && (
+                    {isBeyondLimit ? (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-500 flex items-center gap-0.5">
+                        <Lock className="w-2.5 h-2.5" /> Limit
+                      </span>
+                    ) : isWeekOff ? (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">
+                        Week Off
+                      </span>
+                    ) : dayTasks.length > 0 ? (
                       <span className="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
                         {dayTasks.length}
                       </span>
-                    )}
+                    ) : null}
                   </div>
 
                   {/* Holiday Badge */}
@@ -371,7 +453,16 @@ export function TaskCalendarView({ embedded = false }) {
             )}
           </div>
 
-          {/* Holiday Alert if Applicable */}
+          {/* Week Off / Holiday Alert if Applicable */}
+          {selectedDayIsWeekOff && (
+            <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-xl space-y-1">
+              <div className="text-amber-700 dark:text-amber-300 text-xs font-black">Week Off Day</div>
+              <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                No tasks are generated on configured Week Off days.
+              </p>
+            </div>
+          )}
+
           {selectedDayHoliday && (
             <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-xl space-y-1">
               <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400 text-xs font-black">
@@ -379,7 +470,7 @@ export function TaskCalendarView({ embedded = false }) {
                 <span>{selectedDayHoliday.name}</span>
               </div>
               <p className="text-[11px] text-rose-700 dark:text-rose-300">
-                Official {selectedDayHoliday.type} Holiday declared by company.
+                Official {selectedDayHoliday.type} Holiday. Tasks are not generated on this date and show 1 day before (-1 day).
               </p>
             </div>
           )}
@@ -453,6 +544,81 @@ export function TaskCalendarView({ embedded = false }) {
         task={selectedTaskForUpdate}
         onSuccess={loadTasks}
       />
+
+      {/* Manual Extend Task Calendar Modal */}
+      {showExtendModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">Extend Task Calendar Manually</h3>
+                <p className="text-[11px] text-slate-500">Default limit is 1 year ({calConfig.startDate} to {calConfig.endDate})</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowExtendModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleExtendCalendar} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  New Calendar End Date *
+                </label>
+                <input
+                  type="date"
+                  required
+                  min={calConfig.startDate}
+                  value={extendEndDate}
+                  onChange={(e) => setExtendEndDate(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: '+3 Months', months: 3 },
+                  { label: '+6 Months', months: 6 },
+                  { label: '+1 Year', months: 12 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      const d = parseLocalDate(extendEndDate || calConfig.endDate) || new Date();
+                      d.setMonth(d.getMonth() + preset.months);
+                      setExtendEndDate(formatDateYYYYMMDD(d));
+                    }}
+                    className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded-lg font-bold text-[11px] cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowExtendModal(false)}
+                  className="px-3.5 py-2 font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isExtending}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {isExtending ? 'Saving...' : 'Save Extended Limit'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

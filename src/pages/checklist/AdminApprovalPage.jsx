@@ -55,14 +55,20 @@ export function AdminApprovalPage() {
 
   useEffect(() => {
     loadRecords();
-  }, [filters, activeTab]);
+  }, [filters]);
+
+  useEffect(() => {
+    const handleTaskUpdate = () => loadRecords();
+    window.addEventListener('task_update', handleTaskUpdate);
+    return () => window.removeEventListener('task_update', handleTaskUpdate);
+  }, [filters]);
 
   const loadRecords = async () => {
     setLoading(true);
     try {
       const data = await uniqueTaskService.getAdminDoneTasks({
         ...filters,
-        adminStatus: activeTab === 'All' ? 'All' : activeTab,
+        adminStatus: 'All',
       });
       setRecords(data || []);
     } catch (err) {
@@ -80,8 +86,12 @@ export function AdminApprovalPage() {
     });
   };
 
-  // Metrics
-  const allRecords = useMemo(() => records, [records]);
+  // Metrics & Tab Filtering (always accurate across tabs)
+  const visibleRecords = useMemo(() => {
+    if (activeTab === 'All') return records;
+    return records.filter((r) => r.admin_status === activeTab);
+  }, [records, activeTab]);
+
   const totalCount = records.length;
   const pendingCount = useMemo(() => records.filter((r) => r.admin_status === 'Pending Approval').length, [records]);
   const approvedCount = useMemo(() => records.filter((r) => r.admin_status === 'Approved').length, [records]);
@@ -142,7 +152,7 @@ export function AdminApprovalPage() {
   };
 
   const toggleSelectAll = () => {
-    const pendingOnScreen = records.filter((r) => r.admin_status === 'Pending Approval').map((r) => r.id);
+    const pendingOnScreen = visibleRecords.filter((r) => r.admin_status === 'Pending Approval').map((r) => r.id);
     if (selectedIds.length === pendingOnScreen.length) {
       setSelectedIds([]);
     } else {
@@ -156,12 +166,12 @@ export function AdminApprovalPage() {
 
   // Export to CSV
   const handleExportCSV = () => {
-    if (records.length === 0) {
+    if (visibleRecords.length === 0) {
       alert('No records to export.');
       return;
     }
     const headers = ['Unique ID', 'Task Description', 'Assigned To', 'Given By', 'Department', 'Frequency', 'Planned Date', 'Actual Date', 'Time Delay', 'Status', 'Remarks', 'Admin Status', 'Approved Date'];
-    const rows = records.map((r) => [
+    const rows = visibleRecords.map((r) => [
       r.unique_id || '',
       `"${(r.description || '').replace(/"/g, '""')}"`,
       r.name || '',
@@ -202,6 +212,9 @@ export function AdminApprovalPage() {
               </h1>
               <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
                 Checklist & Delegation
+              </span>
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                Pending Count: {pendingCount}
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -292,19 +305,29 @@ export function AdminApprovalPage() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Status Tabs */}
           <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700">
-            {['Pending Approval', 'Approved', 'Rejected', 'All'].map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  activeTab === tab
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {tab === 'Pending Approval' ? `Pending (${pendingCount})` : tab}
-              </button>
-            ))}
+            {['Pending Approval', 'Approved', 'Rejected', 'All'].map((tab) => {
+              const tabCount =
+                tab === 'Pending Approval'
+                  ? pendingCount
+                  : tab === 'Approved'
+                  ? approvedCount
+                  : tab === 'Rejected'
+                  ? rejectedCount
+                  : totalCount;
+              return (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    activeTab === tab
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {tab === 'Pending Approval' ? 'Pending' : tab} ({tabCount})
+                </button>
+              );
+            })}
           </div>
 
           {/* Search Box */}
@@ -350,6 +373,11 @@ export function AdminApprovalPage() {
               <option value="Daily">Daily</option>
               <option value="Weekly">Weekly</option>
               <option value="Monthly">Monthly</option>
+              <option value="Quarterly">Quarterly</option>
+              <option value="Half-Yearly">Half-Yearly</option>
+              <option value="Yearly">Yearly</option>
+              <option value="Custom">Custom</option>
+              <option value="Event Based">Event Based</option>
             </select>
           </div>
 
@@ -374,7 +402,7 @@ export function AdminApprovalPage() {
               Loading admin approval records...
             </p>
           </div>
-        ) : records.length === 0 ? (
+        ) : visibleRecords.length === 0 ? (
           <div className="p-16 text-center space-y-2">
             <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
               <ShieldCheck className="w-6 h-6" />
@@ -396,7 +424,7 @@ export function AdminApprovalPage() {
                       type="checkbox"
                       checked={
                         selectedIds.length > 0 &&
-                        selectedIds.length === records.filter((r) => r.admin_status === 'Pending Approval').length
+                        selectedIds.length === visibleRecords.filter((r) => r.admin_status === 'Pending Approval').length
                       }
                       onChange={toggleSelectAll}
                       className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
@@ -418,7 +446,7 @@ export function AdminApprovalPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {records.map((r) => {
+                {visibleRecords.map((r) => {
                   const isPending = r.admin_status === 'Pending Approval';
                   const isApproved = r.admin_status === 'Approved';
                   const isRejected = r.admin_status === 'Rejected';

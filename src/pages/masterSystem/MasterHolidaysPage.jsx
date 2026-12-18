@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Calendar, Plus, Edit2, Trash2, AlertTriangle, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Plus, Edit2, Trash2 } from 'lucide-react';
 import { useOTDStorage } from '../../hooks/useOTDStorage';
-import { STORAGE_KEYS, setData, generateId, logAuditAction } from '../../services/otdStorageService';
+import { STORAGE_KEYS, logAuditAction } from '../../services/otdStorageService';
 import { holidayService } from '../../services/holidayService';
 import { usePagePermission } from '../../utils/permissionUtils';
 
@@ -11,12 +11,17 @@ export function MasterHolidaysPage() {
 
   const [showModal, setShowModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [form, setForm] = useState({
     date: new Date().toISOString().split('T')[0],
     name: '',
     type: 'Public Holiday',
     status: 'Active'
   });
+
+  useEffect(() => {
+    holidayService.syncFromSupabase();
+  }, []);
 
   const handleOpenModal = (item = null) => {
     if (!canEdit) {
@@ -38,43 +43,32 @@ export function MasterHolidaysPage() {
     setShowModal(true);
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     if (!form.name.trim() || !form.date) return alert('Holiday Name and Date are required');
-
-    let updated;
-    if (editingItem) {
-      updated = holidays.map((h) => (h.id === editingItem.id ? { ...h, ...form } : h));
-      logAuditAction('Holiday Updated', 'Holidays Master', editingItem.id, form);
-    } else {
-      const newItem = { id: generateId('HOL'), ...form, createdAt: new Date().toISOString() };
-      updated = [...holidays, newItem];
-      logAuditAction('Holiday Created', 'Holidays Master', newItem.id, form);
-    }
-
-    setData(STORAGE_KEYS.HOLIDAYS, updated);
+    setIsSaving(true);
     try {
-      localStorage.setItem('corporate_system_holidays', JSON.stringify(updated));
-    } catch (e) {
-      console.error(e);
+      if (editingItem) {
+        await holidayService.updateHoliday(editingItem.id, form);
+        logAuditAction('Holiday Updated', 'Holidays Master', editingItem.id, form);
+      } else {
+        const created = await holidayService.addHoliday(form);
+        logAuditAction('Holiday Created', 'Holidays Master', created.id, form);
+      }
+      setShowModal(false);
+    } finally {
+      setIsSaving(false);
     }
-    setShowModal(false);
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (!canDelete) {
       alert('You do not have permission to delete holidays.');
       return;
     }
     if (!window.confirm('Are you sure you want to delete this Holiday?')) return;
     const item = holidays.find((h) => h.id === id);
-    const updated = holidays.filter((h) => h.id !== id);
-    setData(STORAGE_KEYS.HOLIDAYS, updated);
-    try {
-      localStorage.setItem('corporate_system_holidays', JSON.stringify(updated));
-    } catch (e) {
-      console.error(e);
-    }
+    await holidayService.deleteHoliday(id);
     logAuditAction('Holiday Deleted', 'Holidays Master', id, item);
   };
 
@@ -203,9 +197,10 @@ export function MasterHolidaysPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl transition-all shadow-md cursor-pointer"
+                  disabled={isSaving}
+                  className="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50"
                 >
-                  Save
+                  {isSaving ? 'Saving...' : 'Save'}
                 </button>
               </div>
             </form>

@@ -7,12 +7,12 @@ import {
   FileText,
   Mic,
   X,
-  Sparkles,
   Bookmark,
   Reply,
   Video,
   Loader2,
-  Search
+  Search,
+  Camera
 } from 'lucide-react';
 import { uploadWhatsAppMedia } from '../../services/whatsappStorageService';
 
@@ -56,21 +56,26 @@ export default function MessageComposer({
   const [pendingAttachment, setPendingAttachment] = useState(null);
   const fileInputRef = useRef(null);
   const imageInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
   const textareaRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
 
   useEffect(() => {
-    let interval;
-    if (isRecording) {
-      interval = setInterval(() => {
-        setRecordingSeconds((prev) => prev + 1);
-      }, 1000);
-    } else {
-      setRecordingSeconds(0);
-    }
+    if (!isRecording) return undefined;
+    const interval = setInterval(() => {
+      setRecordingSeconds((prev) => prev + 1);
+    }, 1000);
     return () => clearInterval(interval);
   }, [isRecording]);
+
+  // Auto-grow textarea like mobile WhatsApp
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [inputText]);
 
   const handleSend = async () => {
     if ((!inputText.trim() && !pendingAttachment) || uploadingMedia) return;
@@ -125,7 +130,8 @@ export default function MessageComposer({
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
+    if (isDesktop && e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
@@ -159,7 +165,10 @@ export default function MessageComposer({
     setPendingAttachment({
       type: isVideo ? 'video' : 'image',
       name: file.name,
-      size: file.size < 1024 * 1024 ? `${(file.size / 1024).toFixed(1)} KB` : `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
+      size:
+        file.size < 1024 * 1024
+          ? `${(file.size / 1024).toFixed(1)} KB`
+          : `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
       mimeType: file.type,
       previewUrl,
       url: previewUrl,
@@ -177,7 +186,10 @@ export default function MessageComposer({
     setPendingAttachment({
       type: 'document',
       name: file.name,
-      size: file.size < 1024 * 1024 ? `${(file.size / 1024).toFixed(1)} KB` : `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
+      size:
+        file.size < 1024 * 1024
+          ? `${(file.size / 1024).toFixed(1)} KB`
+          : `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
       mimeType: file.type,
       url: null,
       rawFile: file
@@ -205,6 +217,7 @@ export default function MessageComposer({
 
       recorder.start();
       mediaRecorderRef.current = recorder;
+      setRecordingSeconds(0);
       setIsRecording(true);
     } catch {
       setUploadError('Microphone permission denied. Allow mic access to record voice notes.');
@@ -219,12 +232,14 @@ export default function MessageComposer({
       mediaRecorderRef.current = null;
     }
     audioChunksRef.current = [];
+    setRecordingSeconds(0);
     setIsRecording(false);
   };
 
   const sendVoiceNote = () => {
     const recorder = mediaRecorderRef.current;
     if (!recorder) {
+      setRecordingSeconds(0);
       setIsRecording(false);
       return;
     }
@@ -234,6 +249,7 @@ export default function MessageComposer({
       const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
       audioChunksRef.current = [];
       mediaRecorderRef.current = null;
+      setRecordingSeconds(0);
       setIsRecording(false);
 
       if (blob.size === 0) return;
@@ -271,14 +287,24 @@ export default function MessageComposer({
     !emojiSearch.trim() ? true : cat.toLowerCase().includes(emojiSearch.toLowerCase())
   );
 
+  const hasContent = Boolean(inputText.trim() || pendingAttachment);
+
   return (
-    <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 relative">
+    <div className="bg-[#f0f2f5] dark:bg-[#202c33] px-2.5 py-2 sm:px-4 sm:py-2.5 border-t border-slate-200/80 dark:border-slate-800 relative">
       {/* Hidden file inputs */}
       <input
         type="file"
         ref={imageInputRef}
         onChange={handleMediaPicked}
         accept="image/*,video/*"
+        className="hidden"
+      />
+      <input
+        type="file"
+        ref={cameraInputRef}
+        onChange={handleMediaPicked}
+        accept="image/*"
+        capture="environment"
         className="hidden"
       />
       <input
@@ -300,14 +326,14 @@ export default function MessageComposer({
 
       {/* Reply-to Preview Banner */}
       {replyingTo && (
-        <div className="mb-2 px-3 py-2 bg-slate-100 dark:bg-slate-800/80 border-l-4 border-emerald-500 rounded-lg flex items-center justify-between animate-in slide-in-from-bottom-2 duration-150 text-xs">
+        <div className="mb-2 px-3 py-2 bg-white dark:bg-[#2a3942] border-l-4 border-[#00a884] rounded-xl flex items-center justify-between animate-in slide-in-from-bottom-2 duration-150 text-xs shadow-2xs">
           <div className="flex items-center gap-2 min-w-0">
-            <Reply className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+            <Reply className="w-4 h-4 text-[#00a884] flex-shrink-0" />
             <div className="min-w-0">
-              <span className="font-bold text-slate-800 dark:text-slate-200">
+              <span className="font-bold text-slate-800 dark:text-slate-100">
                 Replying to {replyingTo.sender === 'agent' ? 'You' : 'Customer'}
               </span>
-              <p className="truncate text-slate-500 dark:text-slate-400 text-[11px]">
+              <p className="truncate text-slate-500 dark:text-slate-300 text-[11px]">
                 {replyingTo.text || `[${replyingTo.mediaType || 'Attachment'}]`}
               </p>
             </div>
@@ -315,7 +341,7 @@ export default function MessageComposer({
           <button
             type="button"
             onClick={onCancelReply}
-            className="p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            className="p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -324,7 +350,7 @@ export default function MessageComposer({
 
       {/* Pending Attachment Preview Banner */}
       {pendingAttachment && (
-        <div className="mb-2 p-2.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl flex items-center justify-between text-xs animate-in slide-in-from-bottom-2">
+        <div className="mb-2 p-2.5 bg-white dark:bg-[#2a3942] border border-emerald-200 dark:border-emerald-800/60 rounded-xl flex items-center justify-between text-xs animate-in slide-in-from-bottom-2 shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">
             {pendingAttachment.type === 'image' ? (
               <img
@@ -337,16 +363,16 @@ export default function MessageComposer({
                 <Video className="w-5 h-5" />
               </div>
             ) : (
-              <div className="p-2 bg-emerald-600 text-white rounded-lg">
+              <div className="p-2 bg-[#00a884] text-white rounded-lg">
                 <FileText className="w-5 h-5" />
               </div>
             )}
             <div className="min-w-0">
-              <p className="font-bold text-slate-800 dark:text-slate-200 truncate">
+              <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
                 {pendingAttachment.name}
               </p>
-              <p className="text-[11px] text-slate-500">
-                {uploadingMedia ? 'Uploading to Supabase Storage...' : `${pendingAttachment.size} • Ready to send`}
+              <p className="text-[11px] text-slate-500 dark:text-slate-300">
+                {uploadingMedia ? 'Uploading...' : `${pendingAttachment.size} • Ready to send`}
               </p>
             </div>
           </div>
@@ -354,159 +380,20 @@ export default function MessageComposer({
             type="button"
             disabled={uploadingMedia}
             onClick={() => setPendingAttachment(null)}
-            className="p-1 text-slate-400 hover:text-rose-600 rounded-full disabled:opacity-40"
+            className="p-1 text-slate-400 hover:text-rose-600 rounded-full disabled:opacity-40 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Main Composer Controls Bar */}
+      {/* WhatsApp Mobile Pill Composer Bar + Circular Mic / Send FAB */}
       <div className="flex items-end gap-2">
-        {/* Emoji Picker Button & Popup */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              setShowEmojiPicker(!showEmojiPicker);
-              setShowAttachmentMenu(false);
-            }}
-            className={`p-2.5 rounded-xl transition-colors ${
-              showEmojiPicker
-                ? 'bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300'
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-            title="Emoji Picker"
-          >
-            <Smile className="w-5 h-5" />
-          </button>
-
-          {showEmojiPicker && (
-            <div className="absolute bottom-12 left-0 z-40 w-80 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-2xl animate-in zoom-in-95 duration-150">
-              <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-700">
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                  Emojis 😊
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowEmojiPicker(false)}
-                  className="p-0.5 text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="relative mb-2">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-                <input
-                  type="text"
-                  value={emojiSearch}
-                  onChange={(e) => setEmojiSearch(e.target.value)}
-                  placeholder="Filter category (Business, Smileys...)"
-                  className="w-full pl-8 pr-2.5 py-1 text-[11px] rounded-lg bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none"
-                />
-              </div>
-
-              <div className="max-h-60 overflow-y-auto space-y-3 pr-1">
-                {filteredCategories.map(([cat, emojis]) => (
-                  <div key={cat}>
-                    <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-                      {cat}
-                    </p>
-                    <div className="grid grid-cols-6 gap-1">
-                      {emojis.map((emoji) => (
-                        <button
-                          key={`${cat}-${emoji}`}
-                          type="button"
-                          onClick={() => handleSelectEmoji(emoji)}
-                          className="w-9 h-9 flex items-center justify-center text-lg hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-transform hover:scale-120"
-                        >
-                          {emoji}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Attachment Options Button & Menu */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              setShowAttachmentMenu(!showAttachmentMenu);
-              setShowEmojiPicker(false);
-            }}
-            className={`p-2.5 rounded-xl transition-colors ${
-              showAttachmentMenu
-                ? 'bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300'
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-            title="Attach Photo, Video, or Document"
-          >
-            <Paperclip className="w-5 h-5" />
-          </button>
-
-          {showAttachmentMenu && (
-            <div className="absolute bottom-12 left-0 z-40 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-2 shadow-2xl animate-in zoom-in-95 duration-150 space-y-1">
-              <button
-                type="button"
-                onClick={() => imageInputRef.current?.click()}
-                className="w-full flex items-center gap-3 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors"
-              >
-                <div className="p-1.5 bg-blue-100 text-blue-600 rounded-lg">
-                  <ImageIcon className="w-4 h-4" />
-                </div>
-                <span>Photos & Videos</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full flex items-center gap-3 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors"
-              >
-                <div className="p-1.5 bg-purple-100 text-purple-600 rounded-lg">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <span>Document (PDF/XLSX/DOC)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAttachmentMenu(false);
-                  if (onOpenTemplates) onOpenTemplates();
-                }}
-                className="w-full flex items-center gap-3 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors"
-              >
-                <div className="p-1.5 bg-emerald-100 text-emerald-600 rounded-lg">
-                  <Bookmark className="w-4 h-4" />
-                </div>
-                <span>Quick Templates 📋</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Quick Canned Template shortcut button */}
-        <button
-          type="button"
-          onClick={onOpenTemplates}
-          className="hidden sm:flex p-2.5 text-slate-500 hover:text-emerald-600 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
-          title="Insert WhatsApp Template"
-        >
-          <Sparkles className="w-5 h-5" />
-        </button>
-
-        {/* Text Input or Voice Recording Indicator */}
         {isRecording ? (
-          <div className="flex-1 flex items-center justify-between px-4 py-2.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-2xl text-xs text-rose-700 dark:text-rose-300">
+          <div className="flex-1 flex items-center justify-between px-4 py-2.5 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-full text-xs text-rose-700 dark:text-rose-300">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-ping" />
-              <span className="font-semibold">Recording voice note...</span>
+              <span className="font-semibold">Recording...</span>
               <span className="font-mono font-bold">
                 0:{recordingSeconds < 10 ? `0${recordingSeconds}` : recordingSeconds}
               </span>
@@ -515,55 +402,228 @@ export default function MessageComposer({
               <button
                 type="button"
                 onClick={cancelVoiceRecording}
-                className="text-xs text-slate-500 hover:text-slate-700"
+                className="text-xs font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={sendVoiceNote}
-                className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold"
+                className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-full font-bold cursor-pointer"
               >
                 Send Voice
               </button>
             </div>
           </div>
         ) : (
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Type a message or press Enter to send..."
-            className="flex-1 px-4 py-2.5 text-xs sm:text-sm bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white rounded-2xl border-none focus:ring-2 focus:ring-emerald-500 focus:outline-none resize-none max-h-32 placeholder:text-slate-400"
-          />
+          <div className="flex-1 flex items-end bg-white dark:bg-[#2a3942] rounded-3xl px-1.5 py-1 shadow-2xs border border-slate-200/70 dark:border-slate-700/60 relative min-w-0">
+            {/* Emoji Button */}
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEmojiPicker(!showEmojiPicker);
+                  setShowAttachmentMenu(false);
+                }}
+                className={`p-2 rounded-full transition-colors cursor-pointer ${
+                  showEmojiPicker
+                    ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/50'
+                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-300'
+                }`}
+                title="Emoji Picker"
+              >
+                <Smile className="w-5 h-5" />
+              </button>
+
+              {showEmojiPicker && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setShowEmojiPicker(false)} />
+                  <div className="fixed bottom-16 left-3 sm:absolute sm:bottom-12 sm:left-0 z-40 w-[min(22rem,calc(100vw-1.5rem))] bg-white dark:bg-[#233138] border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-2xl animate-in zoom-in-95 duration-150">
+                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-700">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                        Emojis 😊
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowEmojiPicker(false)}
+                        className="p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="relative mb-2">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                      <input
+                        type="text"
+                        value={emojiSearch}
+                        onChange={(e) => setEmojiSearch(e.target.value)}
+                        placeholder="Filter category (Business, Smileys...)"
+                        className="w-full pl-8 pr-2.5 py-1 text-[11px] rounded-lg bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="max-h-56 overflow-y-auto space-y-3 pr-1">
+                      {filteredCategories.map(([cat, emojis]) => (
+                        <div key={cat}>
+                          <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                            {cat}
+                          </p>
+                          <div className="grid grid-cols-6 gap-1">
+                            {emojis.map((emoji) => (
+                              <button
+                                key={`${cat}-${emoji}`}
+                                type="button"
+                                onClick={() => handleSelectEmoji(emoji)}
+                                className="w-9 h-9 flex items-center justify-center text-lg hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-transform hover:scale-120 cursor-pointer"
+                              >
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Auto-growing Message Input */}
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Message"
+              className="flex-1 px-2 py-2 text-sm bg-transparent text-slate-900 dark:text-white border-none focus:outline-none resize-none max-h-32 leading-snug placeholder:text-slate-400 min-w-0"
+            />
+
+            {/* Inside-Pill Right Action Icons: Attach, Templates, Camera */}
+            <div className="flex items-center shrink-0">
+              {/* Attach Paperclip */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAttachmentMenu(!showAttachmentMenu);
+                    setShowEmojiPicker(false);
+                  }}
+                  className={`p-2 rounded-full transition-colors cursor-pointer ${
+                    showAttachmentMenu
+                      ? 'text-blue-600 bg-blue-50 dark:bg-blue-950/50'
+                      : 'text-slate-500 hover:text-slate-700 dark:text-slate-300'
+                  }`}
+                  title="Attach Photo, Camera, Video, Document or Template"
+                >
+                  <Paperclip className="w-5 h-5" />
+                </button>
+
+                {showAttachmentMenu && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setShowAttachmentMenu(false)} />
+                    <div className="absolute bottom-12 right-0 z-40 w-56 bg-white dark:bg-[#233138] border border-slate-200 dark:border-slate-700 rounded-2xl p-2 shadow-2xl animate-in zoom-in-95 duration-150 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => imageInputRef.current?.click()}
+                        className="w-full flex items-center gap-3 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
+                      >
+                        <div className="p-1.5 bg-blue-100 text-blue-600 rounded-lg">
+                          <ImageIcon className="w-4 h-4" />
+                        </div>
+                        <span>Gallery (Photos &amp; Videos)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => cameraInputRef.current?.click()}
+                        className="w-full flex items-center gap-3 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
+                      >
+                        <div className="p-1.5 bg-rose-100 text-rose-600 rounded-lg">
+                          <Camera className="w-4 h-4" />
+                        </div>
+                        <span>Camera Photo</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full flex items-center gap-3 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
+                      >
+                        <div className="p-1.5 bg-purple-100 text-purple-600 rounded-lg">
+                          <FileText className="w-4 h-4" />
+                        </div>
+                        <span>Document (PDF/XLSX/DOC)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachmentMenu(false);
+                          if (onOpenTemplates) onOpenTemplates();
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
+                      >
+                        <div className="p-1.5 bg-emerald-100 text-emerald-600 rounded-lg">
+                          <Bookmark className="w-4 h-4" />
+                        </div>
+                        <span>Approved Templates</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Direct Template Button (Accessible on Mobile & Desktop) */}
+              {onOpenTemplates && (
+                <button
+                  type="button"
+                  onClick={onOpenTemplates}
+                  className="p-2 text-slate-500 hover:text-[#00a884] dark:text-slate-300 rounded-full transition-colors cursor-pointer"
+                  title="Send Approved Template"
+                >
+                  <Bookmark className="w-5 h-5" />
+                </button>
+              )}
+
+              {/* Quick Camera Shortcut (when input is empty, just like WhatsApp Mobile) */}
+              {!hasContent && (
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="p-2 text-slate-500 hover:text-slate-700 dark:text-slate-300 rounded-full transition-colors cursor-pointer"
+                  title="Take / Upload Photo"
+                >
+                  <Camera className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+          </div>
         )}
 
-        {/* Mic or Send Button */}
-        {inputText.trim() || pendingAttachment ? (
-          <button
-            type="button"
-            onClick={handleSend}
-            disabled={uploadingMedia}
-            className="p-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl shadow-md shadow-emerald-600/30 transition-all hover:scale-105 active:scale-95 flex-shrink-0 disabled:opacity-60"
-            title="Send Message"
-          >
-            {uploadingMedia ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => (isRecording ? cancelVoiceRecording() : startVoiceRecording())}
-            className={`p-3 rounded-2xl transition-all flex-shrink-0 ${
-              isRecording
-                ? 'bg-rose-600 text-white animate-pulse'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-emerald-600'
-            }`}
-            title="Record Voice Note"
-          >
-            <Mic className="w-4 h-4" />
-          </button>
+        {/* Detached WhatsApp Circular Mic or Send Button */}
+        {!isRecording && (
+          hasContent ? (
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={uploadingMedia}
+              className="w-11 h-11 bg-[#00a884] hover:bg-[#008f6f] text-white rounded-full shadow-md flex items-center justify-center transition-transform active:scale-95 flex-shrink-0 disabled:opacity-60 cursor-pointer"
+              title="Send Message"
+            >
+              {uploadingMedia ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={startVoiceRecording}
+              className="w-11 h-11 bg-[#00a884] hover:bg-[#008f6f] text-white rounded-full shadow-md flex items-center justify-center transition-transform active:scale-95 flex-shrink-0 cursor-pointer"
+              title="Record Voice Note"
+            >
+              <Mic className="w-5 h-5" />
+            </button>
+          )
         )}
       </div>
     </div>

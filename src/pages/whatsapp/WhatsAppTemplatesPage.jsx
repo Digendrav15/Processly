@@ -10,7 +10,12 @@ import {
   Check,
   RefreshCw,
   AlertCircle,
-  ExternalLink
+  ExternalLink,
+  Phone,
+  CornerUpLeft,
+  CopyPlus,
+  Video,
+  FileText
 } from 'lucide-react';
 import {
   getWhatsAppTemplates,
@@ -19,25 +24,24 @@ import {
   syncWhatsAppTemplatesFromDB,
   syncWhatsAppTemplatesFromMeta
 } from '../../services/whatsappStorageService';
+import TemplateEditorModal from '../../components/whatsapp/TemplateEditorModal';
 
 export default function WhatsAppTemplatesPage() {
   const [templates, setTemplates] = useState([]);
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
+  const [isCloning, setIsCloning] = useState(false);
   const [copiedId, setCopiedId] = useState('');
   const [syncingMeta, setSyncingMeta] = useState(false);
   const [syncBanner, setSyncBanner] = useState({ type: '', message: '' });
 
-  const [formData, setFormData] = useState({
-    name: '',
-    category: 'UTILITY',
-    language: 'en',
-    text: ''
-  });
-
   const loadTemplates = () => {
-    setTemplates(getWhatsAppTemplates().filter((t) => !['TPL-001', 'TPL-002', 'TPL-003', 'TPL-004', 'TPL-005'].includes(t.templateCode)));
+    setTemplates(
+      getWhatsAppTemplates().filter(
+        (t) => !['TPL-001', 'TPL-002', 'TPL-003', 'TPL-004', 'TPL-005'].includes(t.templateCode)
+      )
+    );
   };
 
   const handleSyncMeta = async (silent = false) => {
@@ -77,39 +81,21 @@ export default function WhatsAppTemplatesPage() {
     return () => window.removeEventListener('whatsapp_storage_update', handleUpdate);
   }, []);
 
-  const handleOpenModal = (tpl = null) => {
-    if (tpl) {
-      setEditingTemplate(tpl);
-      setFormData({
-        name: tpl.name,
-        category: tpl.category,
-        language: tpl.language || 'en_IN',
-        text: tpl.text
-      });
-    } else {
-      setEditingTemplate(null);
-      setFormData({
-        name: '',
-        category: 'Sales',
-        language: 'en_IN',
-        text: 'Dear {{customer_name}}, ...'
-      });
-    }
+  const handleOpenModal = (tpl = null, clone = false) => {
+    setEditingTemplate(tpl);
+    setIsCloning(clone);
     setShowModal(true);
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
-    if (!formData.name.trim() || !formData.text.trim()) return;
-
-    await saveWhatsAppTemplate({
-      id: editingTemplate?.id,
-      templateCode: editingTemplate?.templateCode,
-      ...formData
-    });
-
-    setShowModal(false);
+  const handleSave = async (payload) => {
+    await saveWhatsAppTemplate(payload);
     loadTemplates();
+    setSyncBanner({
+      type: 'success',
+      message: payload.syncToMeta
+        ? `Template "${payload.name}" Meta WABA par submit ho gaya (review status: PENDING).`
+        : `Template "${payload.name}" ke sabhi details save ho gaye!`
+    });
   };
 
   const handleDelete = async (id) => {
@@ -256,11 +242,39 @@ export default function WhatsAppTemplatesPage() {
                   {tpl.headerText}
                 </p>
               )}
+              {tpl.headerType === 'VIDEO' && (
+                <div className="mt-3 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                  <Video className="w-4 h-4 text-indigo-500" /> Video Header Media
+                </div>
+              )}
+              {tpl.headerType === 'DOCUMENT' && (
+                <div className="mt-3 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-rose-500" /> Document Header Media
+                </div>
+              )}
 
               {/* Message Body Preview Bubble */}
               <div className="mt-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto">
                 {tpl.text}
               </div>
+
+              {Array.isArray(tpl.exampleVars) && tpl.exampleVars.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {tpl.exampleVars.slice(0, 3).map((ex, idx) => (
+                    <span
+                      key={idx}
+                      className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 truncate max-w-[140px]"
+                    >
+                      &#123;&#123;{idx + 1}&#125;&#125;: {ex}
+                    </span>
+                  ))}
+                  {tpl.exampleVars.length > 3 && (
+                    <span className="text-[10px] text-slate-400 px-1">
+                      +{tpl.exampleVars.length - 3} vars
+                    </span>
+                  )}
+                </div>
+              )}
 
               {tpl.footerText && (
                 <p className="mt-1.5 text-[10px] text-slate-400 italic">{tpl.footerText}</p>
@@ -271,10 +285,14 @@ export default function WhatsAppTemplatesPage() {
                   {tpl.buttons.map((btn, bIdx) => (
                     <span
                       key={bIdx}
+                      title={btn.url || btn.phone_number || btn.example || btn.text}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/60 text-[10px] font-bold"
                     >
-                      <ExternalLink className="w-2.5 h-2.5" />
-                      {btn.text}
+                      {btn.type === 'PHONE_NUMBER' && <Phone className="w-2.5 h-2.5" />}
+                      {btn.type === 'URL' && <ExternalLink className="w-2.5 h-2.5" />}
+                      {btn.type === 'QUICK_REPLY' && <CornerUpLeft className="w-2.5 h-2.5" />}
+                      {btn.type === 'COPY_CODE' && <Copy className="w-2.5 h-2.5" />}
+                      {btn.text || btn.type}
                     </span>
                   ))}
                 </div>
@@ -285,7 +303,7 @@ export default function WhatsAppTemplatesPage() {
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <button
                 onClick={() => handleCopy(tpl.id, tpl.text)}
-                className="px-2.5 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg flex items-center gap-1.5 transition-colors"
+                className="px-2.5 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 {copiedId === tpl.id ? (
                   <>
@@ -302,15 +320,22 @@ export default function WhatsAppTemplatesPage() {
 
               <div className="flex items-center gap-1">
                 <button
-                  onClick={() => handleOpenModal(tpl)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
-                  title="Edit Template"
+                  onClick={() => handleOpenModal(tpl, true)}
+                  className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg cursor-pointer"
+                  title="Clone as New Template"
+                >
+                  <CopyPlus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => handleOpenModal(tpl, false)}
+                  className="p-1.5 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg cursor-pointer"
+                  title="Edit Template (Header, Body, Footer, Buttons)"
                 >
                   <Edit className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => handleDelete(tpl.id)}
-                  className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg"
+                  className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg cursor-pointer"
                   title="Delete Template"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -321,100 +346,16 @@ export default function WhatsAppTemplatesPage() {
         ))}
       </div>
 
-      {/* Add / Edit Template Modal */}
+      {/* Meta-Style Add / Edit Template Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                {editingTemplate ? 'Edit Template' : 'Create WhatsApp Message Template'}
-              </h3>
-              <button
-                onClick={() => setShowModal(false)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSave} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase mb-1">
-                  Template Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. Order Tracking Alert"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase mb-1">
-                    Category
-                  </label>
-                  <select
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  >
-                    <option value="Logistics">Logistics</option>
-                    <option value="Billing">Billing & Payments</option>
-                    <option value="Sales">Sales & Quotations</option>
-                    <option value="Customer Support">Customer Support</option>
-                    <option value="Production">Production & QC</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase mb-1">
-                    Language
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.language}
-                    onChange={(e) => setFormData({ ...formData, language: e.target.value })}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase mb-1">
-                  Template Content (Supports variables like &#123;&#123;customer_name&#125;&#125;) *
-                </label>
-                <textarea
-                  rows={4}
-                  required
-                  value={formData.text}
-                  onChange={(e) => setFormData({ ...formData, text: e.target.value })}
-                  placeholder="Hello {{customer_name}}, your order {{order_id}} has been..."
-                  className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl"
-                >
-                  Save Template
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <TemplateEditorModal
+          key={`${editingTemplate?.id || 'new'}-${isCloning ? 'clone' : 'edit'}`}
+          editingTemplate={editingTemplate}
+          isCloning={isCloning}
+          onClose={() => setShowModal(false)}
+          onSave={handleSave}
+          onCloneRequest={(tpl) => handleOpenModal(tpl, true)}
+        />
       )}
     </div>
   );

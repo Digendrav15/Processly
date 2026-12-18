@@ -297,8 +297,9 @@ export const notificationService = {
           console.warn('[notificationService] Supabase getNotifications warning:', error.message);
         }
       } catch (err) {
-        console.warn('Failed to fetch from Supabase notifications, using local fallback:', err);
+        console.warn('Failed to fetch from Supabase notifications:', err);
       }
+      return [];
     }
 
     const all = getStoredNotifications();

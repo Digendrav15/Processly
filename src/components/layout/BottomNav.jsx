@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useSystem } from '../../context/SystemContext';
 import { useAuth } from '../../context/AuthContext';
+import { getWhatsAppSummary } from '../../services/whatsappStorageService';
 import {
   LayoutDashboard,
   CheckSquare,
@@ -31,11 +32,11 @@ import {
   Package,
   Users2,
   MessageSquare,
-  Radio,
   Bookmark,
   TrendingUp,
   Clock,
-  FileCheck
+  FileCheck,
+  Settings
 } from 'lucide-react';
 
 // Curated primary tabs for each module
@@ -114,12 +115,12 @@ const MODULE_CONFIG = {
   },
   whatsapp: {
     tabs: [
-      { label: 'Inbox', path: '/whatsapp/inbox', icon: MessageSquare },
-      { label: 'Broadcasts', path: '/whatsapp/broadcasts', icon: Radio },
+      { label: 'Chats', path: '/whatsapp/inbox', icon: MessageSquare },
       { label: 'Templates', path: '/whatsapp/templates', icon: Bookmark },
+      { label: 'Settings', path: '/whatsapp/settings', icon: Settings },
     ],
-    action: { label: 'Chat', path: '/whatsapp/inbox' },
-    color: 'from-green-500 to-emerald-600'
+    action: { label: 'New Chat', path: '/whatsapp/inbox' },
+    color: 'from-emerald-500 to-green-600'
   },
   inventory: {
     tabs: [
@@ -138,6 +139,15 @@ export function BottomNav() {
   const { currentSystem, activeSystemId } = useSystem();
   const { isAdmin, isManager, user } = useAuth();
   const [showPagesSheet, setShowPagesSheet] = useState(false);
+  const [waUnreadCount, setWaUnreadCount] = useState(
+    () => getWhatsAppSummary().totalUnreadMessages || 0
+  );
+
+  useEffect(() => {
+    const syncWa = () => setWaUnreadCount(getWhatsAppSummary().totalUnreadMessages || 0);
+    window.addEventListener('whatsapp_storage_update', syncWa);
+    return () => window.removeEventListener('whatsapp_storage_update', syncWa);
+  }, []);
 
   const isMainDashboard = location.pathname === '/dashboard';
 
@@ -260,7 +270,14 @@ export function BottomNav() {
                 }`
               }
             >
-              <tab1.icon className="w-5 h-5" />
+              <div className="relative">
+                <tab1.icon className="w-5 h-5" />
+                {tab1.path === '/whatsapp/inbox' && waUnreadCount > 0 && (
+                  <span className="absolute -top-1.5 -right-2 bg-rose-500 text-white text-[9px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center shadow-xs">
+                    {waUnreadCount}
+                  </span>
+                )}
+              </div>
               <span className="text-[10px] tracking-tight mt-0.5 font-semibold truncate max-w-[60px]">
                 {tab1.label}
               </span>
@@ -290,7 +307,18 @@ export function BottomNav() {
           {action && (
             <div className="relative -top-5 flex flex-col items-center">
               <button
-                onClick={() => navigate(action.path)}
+                onClick={() => {
+                  if (systemKey === 'whatsapp') {
+                    if (location.pathname !== '/whatsapp/inbox') {
+                      navigate('/whatsapp/inbox');
+                      setTimeout(() => window.dispatchEvent(new CustomEvent('wa_open_new_chat')), 120);
+                    } else {
+                      window.dispatchEvent(new CustomEvent('wa_open_new_chat'));
+                    }
+                    return;
+                  }
+                  navigate(action.path);
+                }}
                 className={`w-12 h-12 rounded-full bg-gradient-to-tr ${activeConfig.color} text-white flex items-center justify-center shadow-lg shadow-indigo-600/35 ring-4 ring-slate-50 dark:ring-slate-950 transform active:scale-95 transition-all cursor-pointer`}
                 title={action.label}
               >

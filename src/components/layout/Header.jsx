@@ -1,15 +1,63 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useSystem } from '../../context/SystemContext';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { GlobalSearchModal } from '../common/GlobalSearchModal';
 import { formatRelativeTime } from '../../services/notificationService';
-import { Bell, Menu, User, LogOut, CheckCircle, Check, Shield, Search, Building2, IdCard, Plus, Calendar, Mail } from 'lucide-react';
+import {
+  getWhatsAppSummary,
+  syncWhatsAppChatsFromDB,
+  subscribeWhatsAppRealtime,
+  markChatAsRead,
+  markAllWhatsAppChatsRead,
+  buildDefaultAvatar
+} from '../../services/whatsappStorageService';
+import {
+  Bell,
+  Menu,
+  User,
+  LogOut,
+  CheckCircle,
+  Search,
+  Plus,
+  Calendar,
+  Mail,
+  MessageSquare,
+  X,
+  ArrowRight
+} from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ComposeNotificationModal } from '../notifications/ComposeNotificationModal';
 import { MailPopover } from '../mail/MailPopover';
 import { ComposeMailModal } from '../mail/ComposeMailModal';
+
+function playWhatsAppIncomingSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const playTone = (freq, startAt, dur) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + startAt);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime + startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startAt + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + startAt);
+      osc.stop(ctx.currentTime + startAt + dur);
+    };
+    playTone(880, 0, 0.14);
+    playTone(1174.66, 0.12, 0.22);
+    setTimeout(() => {
+      if (ctx.state !== 'closed') ctx.close().catch(() => {});
+    }, 600);
+  } catch {
+    // Ignore autoplay restriction errors
+  }
+}
 
 export function Header({ onOpenMobileMenu }) {
   const { user, isAdmin, isManager, logout, switchUser } = useAuth();
@@ -25,12 +73,19 @@ export function Header({ onOpenMobileMenu }) {
   } = useNotifications();
   const [showNotifPopover, setShowNotifPopover] = useState(false);
   const [showMailPopover, setShowMailPopover] = useState(false);
+  const [showWaPopover, setShowWaPopover] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [isComposeMailOpen, setIsComposeMailOpen] = useState(false);
+  const [waSummary, setWaSummary] = useState(() => getWhatsAppSummary());
+  const [waTopToast, setWaTopToast] = useState(null);
+  const waToastTimerRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
+
+  const waUnreadCount = waSummary?.totalUnreadMessages || 0;
+  const totalBellCount = moduleUnreadCount + waUnreadCount;
 
   const isMainDashboard = location.pathname === '/dashboard';
   const dashboardTitle = isAdmin ? 'Admin Dashboard' : isManager ? 'Manager Dashboard' : 'My Dashboard';
@@ -48,6 +103,74 @@ export function Header({ onOpenMobileMenu }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // Global WhatsApp Realtime Sync + Top Slide-Down Notifications
+  useEffect(() => {
+    syncWhatsAppChatsFromDB().catch(() => {});
+    const unsubscribeWa = subscribeWhatsAppRealtime();
+
+    const syncSummary = () => setWaSummary(getWhatsAppSummary());
+
+    const handleIncomingWa = (ev) => {
+      const detail = ev?.detail;
+      if (!detail) return;
+      syncSummary();
+      setWaTopToast(detail);
+      playWhatsAppIncomingSound();
+
+      if (waToastTimerRef.current) clearTimeout(waToastTimerRef.current);
+      waToastTimerRef.current = setTimeout(() => {
+        setWaTopToast(null);
+      }, 6500);
+
+      if (
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted' &&
+        document.hidden
+      ) {
+        try {
+          new Notification(`WhatsApp: ${detail.customerName}`, {
+            body: detail.text,
+            icon: detail.avatar
+          });
+        } catch {
+          // Ignore Notification constructor errors
+        }
+      }
+    };
+
+    const pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncWhatsAppChatsFromDB().catch(() => {});
+      }
+    }, 5000);
+
+    window.addEventListener('whatsapp_storage_update', syncSummary);
+    window.addEventListener('whatsapp_incoming_notification', handleIncomingWa);
+    return () => {
+      clearInterval(pollTimer);
+      if (waToastTimerRef.current) clearTimeout(waToastTimerRef.current);
+      window.removeEventListener('whatsapp_storage_update', syncSummary);
+      window.removeEventListener('whatsapp_incoming_notification', handleIncomingWa);
+      unsubscribeWa();
+    };
+  }, []);
+
+  const handleOpenWhatsAppChat = (chatId) => {
+    setShowWaPopover(false);
+    setShowNotifPopover(false);
+    setWaTopToast(null);
+    if (chatId) {
+      markChatAsRead(chatId);
+    }
+    if (location.pathname === '/whatsapp/inbox') {
+      if (chatId) {
+        window.dispatchEvent(new CustomEvent('wa_select_chat', { detail: { chatId } }));
+      }
+    } else {
+      navigate(chatId ? `/whatsapp/inbox?chat=${encodeURIComponent(chatId)}` : '/whatsapp/inbox');
+    }
+  };
+
   const handleLogout = async () => {
     await logout();
     navigate('/login');
@@ -58,6 +181,53 @@ export function Header({ onOpenMobileMenu }) {
       <GlobalSearchModal isOpen={showGlobalSearch} onClose={() => setShowGlobalSearch(false)} />
       <ComposeNotificationModal isOpen={isComposeOpen} onClose={() => setIsComposeOpen(false)} />
       <ComposeMailModal isOpen={isComposeMailOpen} onClose={() => setIsComposeMailOpen(false)} />
+
+      {/* Top-Side Slide-Down Live WhatsApp Notification Banner */}
+      {waTopToast && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[80] w-[calc(100vw-1.5rem)] max-w-md animate-in slide-in-from-top-4 fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border-2 border-emerald-500/80 rounded-2xl shadow-2xl p-3 flex items-center gap-3">
+            <img
+              src={waTopToast.avatar || buildDefaultAvatar(waTopToast.customerName)}
+              alt={waTopToast.customerName}
+              className="w-10 h-10 rounded-full object-cover border border-emerald-500 shrink-0"
+            />
+            <button
+              type="button"
+              onClick={() => handleOpenWhatsAppChat(waTopToast.chatId)}
+              className="flex-1 min-w-0 text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="px-1.5 py-0.2 rounded bg-emerald-600 text-white text-[9px] font-black uppercase tracking-wider shrink-0">
+                  WhatsApp
+                </span>
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                  {waTopToast.customerName}
+                </p>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-1 mt-0.5">
+                {waTopToast.text}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenWhatsAppChat(waTopToast.chatId)}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <span>Reply</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setWaTopToast(null)}
+              className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer shrink-0"
+              title="Dismiss"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 md:px-8 flex items-center justify-between sticky top-0 z-30 shadow-xs">
         {/* Left Mobile Menu Toggle + Title */}
         <div className="flex items-center space-x-3">
@@ -106,12 +276,117 @@ export function Header({ onOpenMobileMenu }) {
           {/* Dark Mode Toggle */}
           <ThemeToggle />
 
+          {/* WhatsApp Live Incoming Messages Popover */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                setShowWaPopover(!showWaPopover);
+                setShowNotifPopover(false);
+                setShowMailPopover(false);
+              }}
+              className={`p-2 rounded-xl relative transition-all cursor-pointer ${
+                showWaPopover
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-200 shadow-2xs'
+                  : waUnreadCount > 0
+                  ? 'text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title="WhatsApp Unread Messages"
+            >
+              <MessageSquare className="w-5 h-5" />
+              {waUnreadCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-black flex items-center justify-center rounded-full ring-2 ring-white dark:ring-slate-900 shadow-xs animate-pulse">
+                  {waUnreadCount}
+                </span>
+              )}
+            </button>
+
+            {showWaPopover && (
+              <div className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[calc(100vw-1.5rem)] sm:w-88 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-50 overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-emerald-50/70 dark:bg-emerald-950/30">
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider">
+                      WhatsApp Messages
+                    </h4>
+                    {waUnreadCount > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-500 text-white">
+                        {waUnreadCount}
+                      </span>
+                    )}
+                  </div>
+                  {waUnreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => markAllWhatsAppChatsRead()}
+                      className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline flex items-center space-x-1 font-semibold cursor-pointer"
+                    >
+                      <CheckCircle className="w-3 h-3" />
+                      <span>Mark read</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                  {(!waSummary?.unreadChats || waSummary.unreadChats.length === 0) ? (
+                    <div className="p-6 text-center space-y-1">
+                      <p className="text-xs font-semibold text-slate-500">No unread WhatsApp messages</p>
+                      <p className="text-[11px] text-slate-400">
+                        Naye customer WhatsApp messages turant yahan dikhenge.
+                      </p>
+                    </div>
+                  ) : (
+                    waSummary.unreadChats.map((wc) => (
+                      <div
+                        key={wc.chatId}
+                        onClick={() => handleOpenWhatsAppChat(wc.chatId)}
+                        className="p-3 hover:bg-emerald-50/50 dark:hover:bg-slate-800/60 cursor-pointer transition-colors flex items-start gap-2.5"
+                      >
+                        <img
+                          src={wc.avatar || buildDefaultAvatar(wc.name)}
+                          alt={wc.name}
+                          className="w-9 h-9 rounded-full object-cover border border-emerald-500 shrink-0"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {wc.name}
+                            </p>
+                            <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[9px] font-black shrink-0">
+                              {wc.unreadCount} new
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-1">
+                            {wc.lastMessage || 'New incoming message'}
+                          </p>
+                          <p className="text-[10px] text-slate-400 mt-1">
+                            {wc.phone} • {formatRelativeTime(wc.lastMessageTime)}
+                          </p>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="p-2.5 border-t border-slate-100 dark:border-slate-800 text-center bg-slate-50 dark:bg-slate-800/50">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenWhatsAppChat(null)}
+                    className="text-xs text-emerald-600 dark:text-emerald-400 font-bold hover:underline cursor-pointer"
+                  >
+                    Open WhatsApp Inbox
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Mail & Orders Popover (All Mails, Orders, Sent, Draft) */}
           <div className="relative">
             <button
               onClick={() => {
                 setShowMailPopover(!showMailPopover);
                 setShowNotifPopover(false);
+                setShowWaPopover(false);
               }}
               className={`p-2 rounded-xl relative transition-all cursor-pointer ${
                 showMailPopover
@@ -135,24 +410,25 @@ export function Header({ onOpenMobileMenu }) {
             />
           </div>
 
-          {/* Module Notifications Popover (Module Notifications Only) */}
+          {/* Module Notifications Popover (Includes WhatsApp + Module Alerts) */}
           <div className="relative">
             <button
               onClick={() => {
                 setShowNotifPopover(!showNotifPopover);
                 setShowMailPopover(false);
+                setShowWaPopover(false);
               }}
               className={`p-2 rounded-xl relative transition-all cursor-pointer ${
                 showNotifPopover
                   ? 'bg-indigo-100 text-indigo-900 dark:bg-indigo-950/80 dark:text-indigo-200 shadow-2xs'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
-              title="Module Notifications & Alerts"
+              title="Module & WhatsApp Alerts"
             >
               <Bell className="w-5 h-5" />
-              {moduleUnreadCount > 0 && (
+              {totalBellCount > 0 && (
                 <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-black flex items-center justify-center rounded-full ring-2 ring-white dark:ring-slate-900 shadow-xs animate-pulse">
-                  {moduleUnreadCount}
+                  {totalBellCount}
                 </span>
               )}
             </button>
@@ -162,9 +438,9 @@ export function Header({ onOpenMobileMenu }) {
                 <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
                   <div className="flex items-center gap-2">
                     <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider">Module Alerts</h4>
-                    {moduleUnreadCount > 0 && (
+                    {totalBellCount > 0 && (
                       <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-500 text-white">
-                        {moduleUnreadCount}
+                        {totalBellCount}
                       </span>
                     )}
                   </div>
@@ -182,10 +458,13 @@ export function Header({ onOpenMobileMenu }) {
                         <span>New</span>
                       </button>
                     )}
-                    {moduleUnreadCount > 0 && (
+                    {totalBellCount > 0 && (
                       <button
-                        onClick={markAllAsRead}
-                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center space-x-1 font-semibold"
+                        onClick={() => {
+                          markAllAsRead();
+                          markAllWhatsAppChatsRead();
+                        }}
+                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center space-x-1 font-semibold cursor-pointer"
                       >
                         <CheckCircle className="w-3 h-3" />
                         <span>Mark read</span>
@@ -194,7 +473,35 @@ export function Header({ onOpenMobileMenu }) {
                   </div>
                 </div>
                 <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-                  {moduleNotifications.length === 0 ? (
+                  {waSummary?.unreadChats?.map((wc) => (
+                    <div
+                      key={`wa-${wc.chatId}`}
+                      onClick={() => handleOpenWhatsAppChat(wc.chatId)}
+                      className="p-3.5 bg-emerald-50/50 dark:bg-emerald-950/20 hover:bg-emerald-100/60 dark:hover:bg-slate-800/60 cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 line-clamp-1">
+                          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                          <span>WhatsApp: {wc.name}</span>
+                        </p>
+                        <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-emerald-600 text-white shrink-0">
+                          {wc.unreadCount} new
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2">
+                        {wc.lastMessage || 'New WhatsApp message received'}
+                      </p>
+                      <div className="flex items-center justify-between gap-2 mt-1.5">
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">
+                          {wc.phone}
+                        </span>
+                        <span className="text-[10px] text-slate-400 ml-auto">
+                          {formatRelativeTime(wc.lastMessageTime)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  {moduleNotifications.length === 0 && (!waSummary?.unreadChats || waSummary.unreadChats.length === 0) ? (
                     <div className="p-6 text-center space-y-1">
                       <p className="text-xs font-semibold text-slate-500">No module notifications</p>
                       <p className="text-[11px] text-slate-400">Only module alerts, task updates, and system notices appear here.</p>

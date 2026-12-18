@@ -13,7 +13,7 @@ import { PETTY_KEYS, notifyPettyUpdate } from './pettyStorageService';
 import { DOC_SUB_KEYS, notifyDocSubUpdate } from './docSubStorageService';
 import { WHATSAPP_KEYS, notifyWhatsAppUpdate } from './whatsappStorageService';
 
-export const CLEAN_DATA_FLAG = 'system_cleaned_dummy_v2';
+export const CLEAN_DATA_FLAG = 'system_cleaned_dummy_v3';
 
 /**
  * Purge all mock/dummy data across all ERP modules in LocalStorage
@@ -100,12 +100,37 @@ export function cleanAllModulesDummyData() {
     localStorage.setItem(WHATSAPP_KEYS.AUTOMATIONS, JSON.stringify([]));
     localStorage.setItem(WHATSAPP_KEYS.SEEDED, 'true');
 
-    // 8. Core Task & Checklist System
+    // 8. Core Task, Checklist, Delegation, Holidays, Inventory & Extensions
     localStorage.setItem('corporate_system_tasks', JSON.stringify([]));
     localStorage.setItem('corporate_system_checklists', JSON.stringify([]));
     localStorage.setItem('corporate_system_history', JSON.stringify([]));
     localStorage.setItem('corporate_system_leave_requests', JSON.stringify([]));
     localStorage.setItem('corporate_system_notifications', JSON.stringify([]));
+    localStorage.setItem('corporate_system_extensions', JSON.stringify([]));
+    localStorage.setItem('processly_unique_tasks', JSON.stringify([]));
+    localStorage.setItem('processly_delegation', JSON.stringify([]));
+    localStorage.setItem('processly_checklist', JSON.stringify([]));
+    localStorage.setItem('processly_admin_done', JSON.stringify([]));
+    localStorage.setItem('otd_holidays', JSON.stringify([]));
+    localStorage.setItem('corporate_system_holidays', JSON.stringify([]));
+    localStorage.setItem('otd_users', JSON.stringify([]));
+    localStorage.setItem('otd_employees', JSON.stringify([]));
+    localStorage.setItem('inv_items', JSON.stringify([]));
+    localStorage.setItem('inv_adjustments', JSON.stringify([]));
+    localStorage.setItem('inv_indents', JSON.stringify([]));
+    localStorage.setItem('inv_seeded_v2', 'true');
+
+    // Remove synthetic admin-default fallback session if present, preserving real Supabase login
+    ['otd_current_user', 'corporate_system_mock_user'].forEach((k) => {
+      try {
+        const raw = localStorage.getItem(k);
+        if (raw && JSON.parse(raw)?.id === 'admin-default') {
+          localStorage.removeItem(k);
+        }
+      } catch {
+        // ignore parse errors
+      }
+    });
 
     // Mark as clean
     localStorage.setItem(CLEAN_DATA_FLAG, 'true');

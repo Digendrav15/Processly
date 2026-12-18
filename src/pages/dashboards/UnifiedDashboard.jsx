@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { taskService } from '../../services/taskService';
+import { taskService, isChecklistTodayOrOverdue } from '../../services/taskService';
+import { uniqueTaskService } from '../../services/uniqueTaskService';
 import { userService } from '../../services/userService';
 import { useAuth } from '../../context/AuthContext';
 import { StatusBadge, PriorityBadge } from '../../components/common/StatusBadge';
@@ -41,6 +42,7 @@ export function UnifiedDashboard() {
   const { user, isAdmin, isManager } = useAuth();
   const [allTasks, setAllTasks] = useState([]);
   const [checklistsCount, setChecklistsCount] = useState(0);
+  const [adminPendingCount, setAdminPendingCount] = useState(0);
   const [teamMembers, setTeamMembers] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -56,16 +58,28 @@ export function UnifiedDashboard() {
   useEffect(() => {
     loadTasks();
     loadTeamMembers();
+    const handleTaskUpdate = () => loadTasks();
+    window.addEventListener('task_update', handleTaskUpdate);
+    return () => window.removeEventListener('task_update', handleTaskUpdate);
   }, [user]);
 
   const loadTasks = async () => {
     setLoading(true);
     try {
-      const data = await taskService.getTasks();
-      setAllTasks(data || []);
-
-      const templates = await taskService.getChecklists();
+      const [data, templates, adminPending] = await Promise.all([
+        taskService.getTasks(),
+        taskService.getChecklists(),
+        uniqueTaskService.getAdminDoneTasks({ adminStatus: 'Pending Approval' }).catch(() => []),
+      ]);
+      const scopedActionable = (data || []).filter((t) => {
+        if (t.type === 'checklist' && t.status !== 'Completed') {
+          return isChecklistTodayOrOverdue(t);
+        }
+        return true;
+      });
+      setAllTasks(scopedActionable);
       setChecklistsCount((templates || []).length);
+      setAdminPendingCount((adminPending || []).length);
     } catch (err) {
       console.error('Failed to load checklist & delegation dashboard tasks:', err);
     } finally {
@@ -137,9 +151,16 @@ export function UnifiedDashboard() {
   const checklistCompleted = displayedTasks.filter(
     (t) => t.type === 'checklist' && t.status === 'Completed'
   ).length;
+  const checklistActiveCount = displayedTasks.filter(
+    (t) => t.type === 'checklist' && t.status !== 'Completed'
+  ).length;
+  const delegationActiveCount = displayedTasks.filter(
+    (t) => t.type === 'delegation' && t.status !== 'Completed'
+  ).length;
   const delegationCompleted = displayedTasks.filter(
     (t) => t.type === 'delegation' && t.status === 'Completed'
   ).length;
+  const totalMainModuleCount = checklistActiveCount + delegationActiveCount + adminPendingCount;
   const completionRate =
     totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : 0;
   const highPriorityPending = displayedTasks.filter(
@@ -178,6 +199,9 @@ export function UnifiedDashboard() {
             Operational Dashboard
           </h1>
         </div>
+        <span className="text-[11px] font-black px-2.5 py-1 rounded-full bg-rose-500 text-white shadow-xs">
+          Total Pending Sum: {totalMainModuleCount}
+        </span>
       </div>
 
       {/* Operational Highlights Banner: Unique, Checklist, Delegation, Completion */}
@@ -205,7 +229,7 @@ export function UnifiedDashboard() {
               Checklists
             </span>
             <span className="font-extrabold text-slate-900 dark:text-white truncate block">
-              {countChecklists} Active • {checklistCompleted} Done
+              {checklistActiveCount} Today/Overdue • {checklistCompleted} Done
             </span>
           </div>
         </Link>
@@ -219,7 +243,7 @@ export function UnifiedDashboard() {
               Delegated Tasks
             </span>
             <span className="font-extrabold text-slate-900 dark:text-white truncate block">
-              {countDelegations} Tasks • {delegationCompleted} Done
+              {delegationActiveCount} Pending • {delegationCompleted} Done
             </span>
           </div>
         </Link>
@@ -233,7 +257,7 @@ export function UnifiedDashboard() {
               Admin Approval
             </span>
             <span className="font-extrabold text-amber-600 dark:text-amber-400 truncate block">
-              Review Submissions
+              {adminPendingCount} Pending Review
             </span>
           </div>
         </Link>

@@ -2,22 +2,23 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   workingCalendarService,
   formatDateYYYYMMDD,
-  getDayDDD,
-  getWeekNumber,
+  parseLocalDate,
+  getDefaultOneYearConfig,
 } from '../../services/workingCalendarService';
 import {
   Calendar,
   Check,
   AlertTriangle,
   Clock,
-  Sparkles,
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
-  Filter,
   CheckCircle2,
   XCircle,
   HelpCircle,
+  PartyPopper,
+  CalendarPlus,
+  Sparkles,
 } from 'lucide-react';
 
 const WEEKDAYS = [
@@ -32,8 +33,8 @@ const WEEKDAYS = [
 
 export function WorkingDayCalendarMaster() {
   const [config, setConfig] = useState(() => workingCalendarService.getConfig());
-  const [startDate, setStartDate] = useState(config.startDate || '2026-01-01');
-  const [endDate, setEndDate] = useState(config.endDate || '2028-12-31');
+  const [startDate, setStartDate] = useState(config.startDate);
+  const [endDate, setEndDate] = useState(config.endDate);
   const [weeklyOffs, setWeeklyOffs] = useState(config.weeklyOffDays || [0]);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -48,13 +49,31 @@ export function WorkingDayCalendarMaster() {
     d.setDate(d.getDate() + 7);
     return formatDateYYYYMMDD(d);
   });
-  const [testResult, setTestResult] = useState(null);
+  const [testFrequency, setTestFrequency] = useState('One Time');
 
   useEffect(() => {
-    runDateTest(testDate);
-  }, [testDate, config]);
+    let mounted = true;
+    workingCalendarService.syncFromSupabase().then((synced) => {
+      if (!mounted || !synced) return;
+      setConfig(synced);
+      setStartDate(synced.startDate);
+      setEndDate(synced.endDate);
+      setWeeklyOffs(synced.weeklyOffDays || [0]);
+    });
+    const onHolidayChange = () => setConfig({ ...workingCalendarService.getConfig() });
+    window.addEventListener('otd_storage_update', onHolidayChange);
+    return () => {
+      mounted = false;
+      window.removeEventListener('otd_storage_update', onHolidayChange);
+    };
+  }, []);
 
-  const handleSaveRangeAndOffs = (e) => {
+  const testResult = useMemo(() => {
+    if (!testDate || !config) return null;
+    return workingCalendarService.validatePlannedDate(testDate, testFrequency);
+  }, [testDate, testFrequency, config]);
+
+  const handleSaveRangeAndOffs = async (e) => {
     e.preventDefault();
     if (!startDate || !endDate) return;
     if (startDate > endDate) {
@@ -62,7 +81,7 @@ export function WorkingDayCalendarMaster() {
       return;
     }
 
-    const updated = workingCalendarService.saveConfig({
+    const updated = await workingCalendarService.saveConfigAsync({
       startDate,
       endDate,
       weeklyOffDays: weeklyOffs,
@@ -73,28 +92,43 @@ export function WorkingDayCalendarMaster() {
     setTimeout(() => setSavedSuccess(false), 3000);
   };
 
+  const handleQuickExtendMonths = async (months) => {
+    const baseEnd = parseLocalDate(endDate || config.endDate) || new Date();
+    const nextEnd = new Date(baseEnd.getFullYear(), baseEnd.getMonth() + months, baseEnd.getDate());
+    const formatted = formatDateYYYYMMDD(nextEnd);
+    setEndDate(formatted);
+    const updated = await workingCalendarService.extendCalendarRange(formatted, weeklyOffs, 'Admin Manual Extend');
+    setConfig(updated);
+    setSavedSuccess(true);
+    setTimeout(() => setSavedSuccess(false), 3000);
+  };
+
+  const handleResetOneYear = async () => {
+    const oneYr = getDefaultOneYearConfig();
+    setStartDate(oneYr.startDate);
+    setEndDate(oneYr.endDate);
+    const updated = await workingCalendarService.saveConfigAsync({
+      startDate: oneYr.startDate,
+      endDate: oneYr.endDate,
+      weeklyOffDays: weeklyOffs,
+    });
+    setConfig(updated);
+    setSavedSuccess(true);
+    setTimeout(() => setSavedSuccess(false), 3000);
+  };
+
   const toggleWeeklyOff = (dayIndex) => {
     setWeeklyOffs((prev) => {
       if (prev.includes(dayIndex)) {
         return prev.filter((d) => d !== dayIndex);
-      } else {
-        return [...prev, dayIndex].sort();
       }
+      return [...prev, dayIndex].sort();
     });
-  };
-
-  // Run tester
-  const runDateTest = (dateStr) => {
-    if (!dateStr) {
-      setTestResult(null);
-      return;
-    }
-    const res = workingCalendarService.validatePlannedDate(dateStr);
-    setTestResult(res);
   };
 
   // Days in selected Month
   const calendarDays = useMemo(() => {
+    if (!config) return [];
     return workingCalendarService.getCalendarDaysForMonth(viewYear, viewMonth);
   }, [viewYear, viewMonth, config]);
 
@@ -120,7 +154,15 @@ export function WorkingDayCalendarMaster() {
     }
   };
 
+  const endBoundDate = parseLocalDate(config.endDate);
+  const canViewNextMonth = useMemo(() => {
+    if (!endBoundDate) return true;
+    const nextFirst = new Date(viewMonth === 11 ? viewYear + 1 : viewYear, viewMonth === 11 ? 0 : viewMonth + 1, 1);
+    return nextFirst <= endBoundDate;
+  }, [viewYear, viewMonth, endBoundDate]);
+
   const handleNextMonth = () => {
+    if (!canViewNextMonth) return;
     if (viewMonth === 11) {
       setViewMonth(0);
       setViewYear((y) => y + 1);
@@ -157,9 +199,8 @@ export function WorkingDayCalendarMaster() {
               Working Day Calendar Configuration
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">
-              Define the valid working date range (e.g. 2026 to 2028). Any task planned beyond the End Date will automatically trigger the{' '}
-              <strong className="text-amber-600 dark:text-amber-400 font-semibold">Working Date Missing</strong> modal with [Date, Day (DDD), Week No.].
-              Tasks falling on a Week Off (e.g. Sunday) will roll over to the next working day (Monday).
+              Task Calendar defaults strictly to a <strong>1-Year Window</strong>. No task generates past the End Date unless manually extended via this form.
+              Tasks on <strong>Week Off</strong> days are skipped/moved to the next working day; tasks on a <strong>Holiday</strong> do not generate on the holiday date and shift <strong>1 Day Before (-1 day)</strong>.
             </p>
           </div>
 
@@ -207,8 +248,8 @@ export function WorkingDayCalendarMaster() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between">
-                    <span>End Date (Enforcement Boundary)</span>
-                    <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">Planned Date Limit</span>
+                    <span>End Date (1-Year Default Limit)</span>
+                    <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">Manual Extend Only</span>
                   </label>
                   <input
                     type="date"
@@ -218,6 +259,42 @@ export function WorkingDayCalendarMaster() {
                     className="w-full text-xs px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 font-mono dark:text-white font-bold"
                   />
                 </div>
+              </div>
+
+              {/* Manual Calendar Extension Shortcuts */}
+              <div className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 text-[11px]">
+                <span className="font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1 mr-1">
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                  Extend Calendar Manually:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleQuickExtendMonths(3)}
+                  className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700 rounded-lg font-bold text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                >
+                  +3 Months
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickExtendMonths(6)}
+                  className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700 rounded-lg font-bold text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                >
+                  +6 Months
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickExtendMonths(12)}
+                  className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold cursor-pointer"
+                >
+                  +1 Year
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetOneYear}
+                  className="ml-auto px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:underline font-semibold cursor-pointer"
+                >
+                  Reset to 1 Year
+                </button>
               </div>
 
               {/* Weekly Off Days Selection */}
@@ -299,7 +376,9 @@ export function WorkingDayCalendarMaster() {
                   </span>
                   <button
                     onClick={handleNextMonth}
-                    className="p-1 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded-lg"
+                    disabled={!canViewNextMonth}
+                    title={canViewNextMonth ? 'Next Month' : `Calendar limited to ${config.endDate}. Extend calendar above to view further months.`}
+                    className="p-1 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -367,6 +446,11 @@ export function WorkingDayCalendarMaster() {
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>Working Day</span>
                             </span>
+                          ) : day.isHoliday ? (
+                            <span className="inline-flex items-center gap-1 text-purple-600 dark:text-purple-400 text-xs font-semibold">
+                              <PartyPopper className="w-3.5 h-3.5" />
+                              <span>{day.holidayName} (Shifts -1 Day)</span>
+                            </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 text-xs font-semibold">
                               <XCircle className="w-3.5 h-3.5" />
@@ -418,6 +502,26 @@ export function WorkingDayCalendarMaster() {
               />
             </div>
 
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                Task Frequency Rule
+              </label>
+              <select
+                value={testFrequency}
+                onChange={(e) => setTestFrequency(e.target.value)}
+                className="w-full text-xs px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 dark:text-white"
+              >
+                <option value="One Time">One Time (Delegation)</option>
+                <option value="Daily">Daily (Checklist)</option>
+                <option value="Weekly">Weekly (Checklist)</option>
+                <option value="Monthly">Monthly (Checklist)</option>
+                <option value="Quarterly">Quarterly (Checklist)</option>
+                <option value="Half-Yearly">Half-Yearly (Checklist)</option>
+                <option value="Custom">Custom (Checklist)</option>
+                <option value="Event Based">Event Based (Checklist)</option>
+              </select>
+            </div>
+
             {testResult && (
               <div className="space-y-3 pt-2">
                 {testResult.isMissing ? (
@@ -428,7 +532,7 @@ export function WorkingDayCalendarMaster() {
                       <span>Popup Alert: Working Date Missing</span>
                     </div>
                     <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
-                      Date exceeds the configured calendar limit ({config.endDate}). An alert popup will block task generation until the calendar range is extended.
+                      Date exceeds the configured calendar limit ({config.endDate}). Task generation stops until extended manually.
                     </p>
                     <div className="p-2 bg-white/80 dark:bg-slate-900/80 rounded-xl font-mono text-[11px] grid grid-cols-3 text-center border border-amber-200/60 dark:border-amber-900">
                       <div>
@@ -452,25 +556,44 @@ export function WorkingDayCalendarMaster() {
                       Trigger Popup Modal Preview
                     </button>
                   </div>
-                ) : testResult.wasAdjusted ? (
-                  /* Case 2: On Week Off (e.g. Sunday) -> Rollover to Monday */
-                  <div className="p-4 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-2xl space-y-2 text-xs">
-                    <div className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300 font-bold">
-                      <Clock className="w-4 h-4 text-blue-500" />
-                      <span>Automatic Next Working Day Rollover</span>
+                ) : testResult.skipDay ? (
+                  /* Case 2: Daily Task on Week Off or Holiday -> Skipped completely */
+                  <div className="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-2xl space-y-1.5 text-xs text-rose-800 dark:text-rose-300">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <XCircle className="w-4 h-4 text-rose-500" />
+                      <span>No Task Generated (Daily Rule)</span>
                     </div>
-                    <p className="text-[11px] text-blue-900 dark:text-blue-200 leading-relaxed">
-                      Date <strong className="font-mono">{testResult.originalDate}</strong> ({testResult.info.dayDDD}) is a Week Off. Task will not be shown on this day.
+                    <p className="text-[11px] leading-relaxed">{testResult.adjustReason}</p>
+                  </div>
+                ) : testResult.wasAdjusted ? (
+                  /* Case 3: Holiday (-1 day prior) OR Week Off (Next Working Day) */
+                  <div
+                    className={`p-4 border rounded-2xl space-y-2 text-xs ${
+                      testResult.adjustType === 'holiday_prior'
+                        ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800'
+                        : 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
+                      <Clock className="w-4 h-4 text-indigo-500" />
+                      <span>
+                        {testResult.adjustType === 'holiday_prior'
+                          ? 'Holiday Rule: Scheduled 1 Day Before (-1 Day)'
+                          : 'Week Off Rule: Next Working Day'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                      {testResult.adjustReason}
                     </p>
-                    <div className="p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-blue-200 dark:border-blue-800 font-mono text-xs">
-                      <span className="text-slate-400 block text-[10px]">Rolled Over Planned Date:</span>
+                    <div className="p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 font-mono text-xs">
+                      <span className="text-slate-400 block text-[10px]">Final Planned Date:</span>
                       <p className="text-emerald-600 dark:text-emerald-400 font-bold mt-0.5">
-                        ➔ {testResult.adjustedDate} ({testResult.adjustedDayDDD} - {testResult.adjustedWeekNo})
+                        -&gt; {testResult.adjustedDate} ({testResult.adjustedDayDDD} - {testResult.adjustedWeekNo})
                       </p>
                     </div>
                   </div>
                 ) : (
-                  /* Case 3: Standard Valid Working Day */
+                  /* Case 4: Standard Valid Working Day */
                   <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl space-y-1.5 text-xs text-emerald-800 dark:text-emerald-300">
                     <div className="flex items-center gap-1.5 font-bold">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -496,7 +619,10 @@ export function WorkingDayCalendarMaster() {
                 <strong>Calendar Validity Limit:</strong> If anyone sets or generates a planned date past <strong>{config.endDate}</strong>, task creation stops and the <em>Working Date Missing</em> alert is presented.
               </li>
               <li>
-                <strong>Week Off Exclusion:</strong> Tasks are never assigned or scheduled on Week Off days. They smoothly move forward to the next business day.
+                <strong>Week Off Exclusion:</strong> Tasks never generate on configured Week Off days (e.g. Sunday). Daily skips them; periodic/one-time tasks shift to next working day.
+              </li>
+              <li>
+                <strong>Holiday (-1 Day Prior) Rule:</strong> No tasks generate on a Holiday date. Non-daily tasks show automatically <strong>1 day before</strong> the Holiday.
               </li>
             </ul>
           </div>

@@ -63,6 +63,53 @@ export function notifyWhatsAppUpdate(key = 'ALL', detail = {}) {
   }
 }
 
+const WA_NOTIFIED_STORAGE_KEY = 'wa_notified_msg_ids_v1';
+const seenInboundMessageIds = new Set();
+let hasCompletedInitialWhatsAppSync = false;
+
+function loadNotifiedIdSet() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WA_NOTIFIED_STORAGE_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberNotifiedId(msgId) {
+  if (!msgId) return;
+  seenInboundMessageIds.add(msgId);
+  try {
+    const prev = loadNotifiedIdSet().filter((id) => id !== msgId);
+    const next = [...prev, msgId].slice(-120);
+    localStorage.setItem(WA_NOTIFIED_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function emitIncomingWhatsAppNotification(chat, msg) {
+  if (typeof window === 'undefined' || !chat || !msg) return;
+  const preview =
+    msg.text ||
+    (msg.fileName ? `📄 ${msg.fileName}` : msg.mediaType && msg.mediaType !== 'text' ? `📎 ${msg.mediaType}` : 'New WhatsApp message');
+
+  window.dispatchEvent(
+    new CustomEvent('whatsapp_incoming_notification', {
+      detail: {
+        chatId: chat.id,
+        messageId: msg.id,
+        customerName: chat.name || chat.phone || 'Customer',
+        phone: chat.phone || '',
+        avatar: chat.avatar || buildDefaultAvatar(chat.name || 'Customer'),
+        text: preview,
+        mediaType: msg.mediaType || 'text',
+        timestamp: msg.timestamp || new Date().toISOString()
+      }
+    })
+  );
+}
+
 // LocalStorage Helpers
 export function getWAData(key, defaultValue = []) {
   try {
@@ -139,12 +186,49 @@ function normalizeSettingsRow(row) {
   };
 }
 
+export function extractTemplatePlaceholders(text = '') {
+  const matches = [...String(text || '').matchAll(/\{\{(\d+)\}\}/g)];
+  return [...new Set(matches.map((m) => Number(m[1])))].sort((a, b) => a - b);
+}
+
 function getTemplateExampleVars(templateCode) {
   try {
     const map = JSON.parse(localStorage.getItem('wa_tpl_examples_v1') || '{}');
     return Array.isArray(map[templateCode]) ? map[templateCode] : [];
   } catch {
     return [];
+  }
+}
+
+function getTemplateHeaderExample(templateCode) {
+  try {
+    const map = JSON.parse(localStorage.getItem('wa_tpl_header_examples_v1') || '{}');
+    return typeof map[templateCode] === 'string' ? map[templateCode] : '';
+  } catch {
+    return '';
+  }
+}
+
+function saveTemplateExamplesToStorage(templateCode, exampleVars = [], headerExample = '') {
+  if (!templateCode) return;
+  try {
+    const varsMap = JSON.parse(localStorage.getItem('wa_tpl_examples_v1') || '{}');
+    if (Array.isArray(exampleVars) && exampleVars.length > 0) {
+      varsMap[templateCode] = exampleVars;
+    } else {
+      delete varsMap[templateCode];
+    }
+    localStorage.setItem('wa_tpl_examples_v1', JSON.stringify(varsMap));
+
+    const hdrMap = JSON.parse(localStorage.getItem('wa_tpl_header_examples_v1') || '{}');
+    if (headerExample && String(headerExample).trim()) {
+      hdrMap[templateCode] = String(headerExample).trim();
+    } else {
+      delete hdrMap[templateCode];
+    }
+    localStorage.setItem('wa_tpl_header_examples_v1', JSON.stringify(hdrMap));
+  } catch {
+    // Ignore storage quota errors
   }
 }
 
@@ -161,6 +245,7 @@ function normalizeTemplateRow(row) {
     language: row.language || 'en',
     headerType: row.header_type || 'NONE',
     headerText: row.header_text || '',
+    headerExample: getTemplateHeaderExample(code),
     text: row.body_text || '',
     footerText: row.footer_text || '',
     buttons: Array.isArray(row.buttons) ? row.buttons : [],
@@ -215,6 +300,23 @@ function normalizeChatRow(row, messages = []) {
   const erpData = row.erp_data && typeof row.erp_data === 'object' ? row.erp_data : {};
   const isGroup = Boolean(erpData.isGroup || String(row.wa_id || '').startsWith('group_'));
   const groupMembers = Array.isArray(erpData.members) ? erpData.members : [];
+  const latestMsg = Array.isArray(messages) && messages.length > 0 ? messages[messages.length - 1] : null;
+  const unreadMsgsFromList = Array.isArray(messages)
+    ? messages.filter((m) => m.sender === 'customer' && m.status !== 'read').length
+    : 0;
+  const unreadCount = Math.max(Number(row.unread_count || 0), unreadMsgsFromList);
+  const latestMsgText = latestMsg
+    ? latestMsg.text || (latestMsg.fileName ? `📄 ${latestMsg.fileName}` : `[${latestMsg.mediaType || 'message'}]`)
+    : '';
+  const latestMsgTs = latestMsg?.timestamp ? new Date(latestMsg.timestamp).getTime() : 0;
+  const rowMsgTs = row.last_message_time ? new Date(row.last_message_time).getTime() : 0;
+  const effectiveLastMessage =
+    latestMsgTs > rowMsgTs && latestMsgText ? latestMsgText : row.last_message || latestMsgText;
+  const effectiveLastTime =
+    latestMsgTs > rowMsgTs
+      ? latestMsg.timestamp
+      : row.last_message_time || row.updated_at || row.created_at;
+
   return {
     id: row.id,
     waId: row.wa_id || normalizePhoneToWaId(row.phone),
@@ -225,9 +327,9 @@ function normalizeChatRow(row, messages = []) {
     status: row.status || 'open',
     assignedToId: row.assigned_to_id || null,
     assignedTo: row.assigned_to_name || 'Unassigned',
-    unreadCount: Number(row.unread_count || 0),
-    lastMessage: row.last_message || '',
-    lastMessageTime: row.last_message_time || row.updated_at || row.created_at,
+    unreadCount,
+    lastMessage: effectiveLastMessage,
+    lastMessageTime: effectiveLastTime,
     lastCustomerMessageAt: row.last_customer_message_at || null,
     tags: Array.isArray(row.tags) ? row.tags : [],
     erpData,
@@ -326,6 +428,7 @@ export async function syncWhatsAppTemplatesFromMeta(overrideSettings = null) {
 
   const rawTemplates = Array.isArray(payload?.data) ? payload.data : [];
   const examplesMap = {};
+  const headerExamplesMap = {};
 
   const dbRows = rawTemplates.map((tpl) => {
     const components = Array.isArray(tpl.components) ? tpl.components : [];
@@ -339,6 +442,9 @@ export async function syncWhatsAppTemplatesFromMeta(overrideSettings = null) {
       headerType === 'TEXT'
         ? headerComp?.text || ''
         : headerComp?.example?.header_handle?.[0] || '';
+    const headerEx = Array.isArray(headerComp?.example?.header_text)
+      ? headerComp.example.header_text[0] || ''
+      : '';
     const bodyText = bodyComp?.text || '';
     const footerText = footerComp?.text || '';
     const buttons = Array.isArray(buttonsComp?.buttons) ? buttonsComp.buttons : [];
@@ -349,6 +455,9 @@ export async function syncWhatsAppTemplatesFromMeta(overrideSettings = null) {
       : [];
     if (exVars.length > 0) {
       examplesMap[templateCode] = exVars;
+    }
+    if (headerEx) {
+      headerExamplesMap[templateCode] = headerEx;
     }
 
     return {
@@ -372,6 +481,11 @@ export async function syncWhatsAppTemplatesFromMeta(overrideSettings = null) {
   try {
     const existingMap = JSON.parse(localStorage.getItem('wa_tpl_examples_v1') || '{}');
     localStorage.setItem('wa_tpl_examples_v1', JSON.stringify({ ...existingMap, ...examplesMap }));
+    const existingHdrMap = JSON.parse(localStorage.getItem('wa_tpl_header_examples_v1') || '{}');
+    localStorage.setItem(
+      'wa_tpl_header_examples_v1',
+      JSON.stringify({ ...existingHdrMap, ...headerExamplesMap })
+    );
   } catch {
     // Ignore storage quota errors
   }
@@ -437,7 +551,37 @@ export async function syncWhatsAppChatsFromDB() {
 
     const normalizedChats = rawChats
       .map((chatRow) => normalizeChatRow(chatRow, msgsByChat.get(chatRow.id) || []))
-      .filter(Boolean);
+      .filter(Boolean)
+      .sort((a, b) => new Date(b.lastMessageTime || 0).getTime() - new Date(a.lastMessageTime || 0).getTime());
+
+    // Detect brand new incoming customer messages for top-side notifications
+    const storedNotifiedIds = new Set(loadNotifiedIdSet());
+    if (!hasCompletedInitialWhatsAppSync) {
+      normalizedChats.forEach((c) => {
+        (c.messages || []).forEach((m) => {
+          if (m.sender === 'customer' && m.id) {
+            seenInboundMessageIds.add(m.id);
+          }
+        });
+      });
+      hasCompletedInitialWhatsAppSync = true;
+    } else {
+      const nowMs = Date.now();
+      normalizedChats.forEach((c) => {
+        (c.messages || []).forEach((m) => {
+          if (m.sender !== 'customer' || !m.id) return;
+          if (seenInboundMessageIds.has(m.id)) return;
+          seenInboundMessageIds.add(m.id);
+
+          if (m.status === 'read' || storedNotifiedIds.has(m.id)) return;
+          const msgAgeMs = nowMs - new Date(m.timestamp || 0).getTime();
+          if (Number.isFinite(msgAgeMs) && msgAgeMs < 10 * 60 * 1000) {
+            rememberNotifiedId(m.id);
+            emitIncomingWhatsAppNotification(c, m);
+          }
+        });
+      });
+    }
 
     setWAData(WHATSAPP_KEYS.CHATS, normalizedChats);
     return normalizedChats;
@@ -458,47 +602,64 @@ export async function initWhatsAppFromSupabase() {
   return { settings, templates, chats };
 }
 
+let sharedRealtimeChannel = null;
+let sharedRealtimeRefCount = 0;
+let sharedSyncTimer = null;
+
 /**
- * Subscribe to Supabase Realtime updates on whatsapp_chats & whatsapp_messages
+ * Subscribe to Supabase Realtime updates on whatsapp_chats & whatsapp_messages (ref-counted)
  */
 export function subscribeWhatsAppRealtime() {
   if (!isSupabaseConfigured) return () => {};
 
-  let syncTimer = null;
-  const triggerSync = () => {
-    if (syncTimer) clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => {
-      syncWhatsAppChatsFromDB();
-    }, 250);
-  };
+  sharedRealtimeRefCount += 1;
 
-  const channel = supabase
-    .channel('processly-whatsapp-realtime')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'whatsapp_chats' },
-      triggerSync
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'whatsapp_messages' },
-      triggerSync
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'whatsapp_templates' },
-      () => syncWhatsAppTemplatesFromDB()
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'whatsapp_settings' },
-      () => syncWhatsAppSettingsFromDB()
-    )
-    .subscribe();
+  if (!sharedRealtimeChannel) {
+    const triggerSync = () => {
+      if (sharedSyncTimer) clearTimeout(sharedSyncTimer);
+      sharedSyncTimer = setTimeout(() => {
+        syncWhatsAppChatsFromDB();
+      }, 250);
+    };
 
+    sharedRealtimeChannel = supabase
+      .channel('processly-whatsapp-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'whatsapp_chats' },
+        triggerSync
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'whatsapp_messages' },
+        triggerSync
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'whatsapp_templates' },
+        () => syncWhatsAppTemplatesFromDB()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'whatsapp_settings' },
+        () => syncWhatsAppSettingsFromDB()
+      )
+      .subscribe();
+  }
+
+  let unsubscribed = false;
   return () => {
-    if (syncTimer) clearTimeout(syncTimer);
-    supabase.removeChannel(channel);
+    if (unsubscribed) return;
+    unsubscribed = true;
+    sharedRealtimeRefCount = Math.max(0, sharedRealtimeRefCount - 1);
+    if (sharedRealtimeRefCount === 0 && sharedRealtimeChannel) {
+      if (sharedSyncTimer) {
+        clearTimeout(sharedSyncTimer);
+        sharedSyncTimer = null;
+      }
+      supabase.removeChannel(sharedRealtimeChannel);
+      sharedRealtimeChannel = null;
+    }
   };
 }
 
@@ -1121,6 +1282,8 @@ export async function sendWhatsAppMessage(chatId, messagePayload) {
 
   chats[targetIndex] = targetChat;
   setWAData(WHATSAPP_KEYS.CHATS, chats);
+  rememberNotifiedId(msgId);
+  emitIncomingWhatsAppNotification(targetChat, replyMsg);
 
   if (isSupabaseConfigured && isValidUUID(chatId)) {
     try {
@@ -1708,6 +1871,8 @@ export async function simulateCustomerReply(chatId, replyText = 'Thank you! Got 
 
   chats[targetIndex] = targetChat;
   setWAData(WHATSAPP_KEYS.CHATS, chats);
+  rememberNotifiedId(msgId);
+  emitIncomingWhatsAppNotification(targetChat, replyMsg);
 
   if (isSupabaseConfigured && isValidUUID(chatId)) {
     try {
@@ -2001,26 +2166,308 @@ export function getWhatsAppTemplates() {
   return getWAData(WHATSAPP_KEYS.TEMPLATES, DEFAULT_TEMPLATES);
 }
 
+function sanitizeTemplateButtons(buttons = []) {
+  if (!Array.isArray(buttons)) return [];
+  return buttons
+    .filter((btn) => btn && (btn.text?.trim() || btn.type === 'COPY_CODE'))
+    .map((btn) => {
+      const type = String(btn.type || 'URL').toUpperCase();
+      if (type === 'PHONE_NUMBER') {
+        return {
+          type: 'PHONE_NUMBER',
+          text: String(btn.text || 'Call now').trim(),
+          phone_number: String(btn.phone_number || '').trim()
+        };
+      }
+      if (type === 'QUICK_REPLY') {
+        return {
+          type: 'QUICK_REPLY',
+          text: String(btn.text || '').trim()
+        };
+      }
+      if (type === 'COPY_CODE') {
+        return {
+          type: 'COPY_CODE',
+          example: String(btn.example || btn.text || 'CODE10').trim()
+        };
+      }
+      const urlVal = String(btn.url || '').trim();
+      const hasVar = /\{\{1\}\}/.test(urlVal);
+      return {
+        type: 'URL',
+        text: String(btn.text || 'Visit website').trim(),
+        url: urlVal,
+        ...(hasVar
+          ? {
+              example: Array.isArray(btn.example)
+                ? btn.example
+                : [String(btn.example || urlVal.replace('{{1}}', 'sample')).trim()]
+            }
+          : {})
+      };
+    });
+}
+
+async function uploadTemplateMediaHandleToMeta(templateData, settings) {
+  const version = settings.apiVersion || 'v21.0';
+  let fileBlob = templateData.headerMediaFile || null;
+  let fileName = fileBlob?.name || 'template_header';
+  let fileType = fileBlob?.type || '';
+
+  if (!fileBlob && /^https?:\/\//i.test(templateData.headerText || '')) {
+    try {
+      const mediaRes = await fetch(templateData.headerText);
+      if (mediaRes.ok) {
+        fileBlob = await mediaRes.blob();
+        fileType = fileBlob.type || fileType;
+      }
+    } catch {
+      fileBlob = null;
+    }
+  }
+
+  if (!fileBlob) {
+    throw new Error(
+      'Media header ko Meta WABA par update karne ke liye please "Upload File" button se local image/video/PDF choose karein (existing Meta URL browser CORS ki wajah se re-upload nahi hota), ya "Submit to Meta WABA" band karke App/Supabase me save karein.'
+    );
+  }
+
+  if (!fileType) {
+    const hType = String(templateData.headerType || '').toUpperCase();
+    fileType =
+      hType === 'VIDEO' ? 'video/mp4' : hType === 'DOCUMENT' ? 'application/pdf' : 'image/jpeg';
+  }
+
+  const appRes = await fetch(`https://graph.facebook.com/${version}/app`, {
+    headers: { Authorization: `Bearer ${settings.accessToken}` }
+  });
+  const appJson = await appRes.json();
+  if (!appRes.ok || !appJson?.id) {
+    throw new Error(appJson?.error?.message || 'Unable to fetch Meta App ID for media upload.');
+  }
+
+  const sessUrl = `https://graph.facebook.com/${version}/${appJson.id}/uploads?file_length=${fileBlob.size}&file_type=${encodeURIComponent(fileType)}&file_name=${encodeURIComponent(fileName)}`;
+  const sessRes = await fetch(sessUrl, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${settings.accessToken}` }
+  });
+  const sessJson = await sessRes.json();
+  if (!sessRes.ok || !sessJson?.id) {
+    throw new Error(sessJson?.error?.message || 'Meta Resumable Upload session creation failed.');
+  }
+
+  const bytes = await fileBlob.arrayBuffer();
+  const upRes = await fetch(`https://graph.facebook.com/${version}/${sessJson.id}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `OAuth ${settings.accessToken}`,
+      file_offset: '0'
+    },
+    body: bytes
+  });
+  const upJson = await upRes.json();
+  if (!upRes.ok || !upJson?.h) {
+    throw new Error(upJson?.error?.message || 'Meta Resumable media upload failed.');
+  }
+  return upJson.h;
+}
+
+async function syncTemplateToMetaWABA(templateData) {
+  let settings = getWhatsAppSettings();
+  if (!settings?.wabaId || !settings?.accessToken) {
+    settings = await syncWhatsAppSettingsFromDB();
+  }
+  if (!settings?.wabaId || !settings?.accessToken) {
+    throw new Error('Meta WABA ID or Access Token missing in WhatsApp Settings.');
+  }
+
+  const version = settings.apiVersion || 'v21.0';
+  const headerType = String(templateData.headerType || 'NONE').toUpperCase();
+  const metaCategory = ['UTILITY', 'MARKETING', 'AUTHENTICATION'].includes(
+    String(templateData.category || '').toUpperCase()
+  )
+    ? String(templateData.category).toUpperCase()
+    : 'UTILITY';
+
+  const components = [];
+
+  if (headerType === 'TEXT' && templateData.headerText?.trim()) {
+    const hdrText = templateData.headerText.trim();
+    const hdrVars = extractTemplatePlaceholders(hdrText);
+    components.push({
+      type: 'HEADER',
+      format: 'TEXT',
+      text: hdrText,
+      ...(hdrVars.length > 0
+        ? { example: { header_text: [String(templateData.headerExample || 'Sample').trim()] } }
+        : {})
+    });
+  } else if (['IMAGE', 'VIDEO', 'DOCUMENT'].includes(headerType)) {
+    const headerHandle = await uploadTemplateMediaHandleToMeta(templateData, settings);
+    components.push({
+      type: 'HEADER',
+      format: headerType,
+      example: { header_handle: [headerHandle] }
+    });
+  }
+
+  const bodyText = String(templateData.text || '').trim();
+  const bodyVars = extractTemplatePlaceholders(bodyText);
+  const sampleRow = bodyVars.map((num, idx) =>
+    String(templateData.exampleVars?.[idx] || `Sample_${num}`).trim()
+  );
+  components.push({
+    type: 'BODY',
+    text: bodyText,
+    ...(bodyVars.length > 0 ? { example: { body_text: [sampleRow] } } : {})
+  });
+
+  if (templateData.footerText?.trim()) {
+    components.push({
+      type: 'FOOTER',
+      text: templateData.footerText.trim()
+    });
+  }
+
+  const cleanedButtons = sanitizeTemplateButtons(templateData.buttons);
+  if (cleanedButtons.length > 0) {
+    components.push({
+      type: 'BUTTONS',
+      buttons: cleanedButtons
+    });
+  }
+
+  if (templateData.metaTemplateId) {
+    const editRes = await fetch(`https://graph.facebook.com/${version}/${templateData.metaTemplateId}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${settings.accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        category: metaCategory,
+        allow_category_change: true,
+        components
+      })
+    });
+    const editJson = await editRes.json();
+    if (!editRes.ok) {
+      throw new Error(
+        editJson?.error?.error_user_msg ||
+          editJson?.error?.message ||
+          `Meta template update failed (${editRes.status})`
+      );
+    }
+    return {
+      metaTemplateId: String(templateData.metaTemplateId),
+      approvalStatus: 'PENDING',
+      category: metaCategory,
+      name: templateData.name
+    };
+  }
+
+  const cleanMetaName = String(templateData.name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!cleanMetaName) {
+    throw new Error('Meta template name me sirf lowercase letters, numbers aur underscore (_) allowed hai.');
+  }
+
+  const createRes = await fetch(
+    `https://graph.facebook.com/${version}/${settings.wabaId}/message_templates`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${settings.accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        name: cleanMetaName,
+        language: templateData.language || 'en',
+        category: metaCategory,
+        allow_category_change: true,
+        components
+      })
+    }
+  );
+  const createJson = await createRes.json();
+  if (!createRes.ok) {
+    throw new Error(
+      createJson?.error?.error_user_msg ||
+        createJson?.error?.message ||
+        `Meta template creation failed (${createRes.status})`
+    );
+  }
+
+  return {
+    metaTemplateId: createJson?.id ? String(createJson.id) : null,
+    approvalStatus: createJson?.status || 'PENDING',
+    category: createJson?.category || metaCategory,
+    name: cleanMetaName
+  };
+}
+
 export async function saveWhatsAppTemplate(templateData) {
   const templates = getWhatsAppTemplates();
   const isEditing = Boolean(templateData.id);
+  const headerType = String(templateData.headerType || 'NONE').toUpperCase();
+  const headerText = headerType === 'NONE' ? '' : String(templateData.headerText || '').trim();
+  const cleanedButtons = sanitizeTemplateButtons(templateData.buttons);
+
+  let effectiveName = String(templateData.name || '').trim();
+  let effectiveCategory = templateData.category || 'UTILITY';
+  let effectiveMetaId = templateData.metaTemplateId || null;
+  let effectiveStatus = templateData.approvalStatus || 'APPROVED';
+
+  if (templateData.syncToMeta) {
+    const metaResult = await syncTemplateToMetaWABA(templateData);
+    effectiveMetaId = metaResult.metaTemplateId || effectiveMetaId;
+    effectiveStatus = metaResult.approvalStatus || 'PENDING';
+    effectiveCategory = metaResult.category || effectiveCategory;
+    if (metaResult.name) effectiveName = metaResult.name;
+  }
+
+  const language = templateData.language || 'en';
   const templateCode =
     templateData.templateCode ||
+    (effectiveMetaId ? `META_${effectiveName}_${language}` : null) ||
     (isEditing && !isValidUUID(templateData.id) ? templateData.id : null) ||
     `TPL-${Date.now().toString().slice(-4)}`;
+
+  const metaCategory = ['UTILITY', 'MARKETING', 'AUTHENTICATION'].includes(
+    String(effectiveCategory).toUpperCase()
+  )
+    ? String(effectiveCategory).toUpperCase()
+    : templateData.metaCategory || 'UTILITY';
+
+  const bodyVars = extractTemplatePlaceholders(templateData.text || '');
+  const exampleVars = bodyVars.map((_, idx) => String(templateData.exampleVars?.[idx] || '').trim());
+  saveTemplateExamplesToStorage(
+    templateCode,
+    exampleVars.some(Boolean) ? exampleVars : [],
+    headerType === 'TEXT' ? templateData.headerExample || '' : ''
+  );
 
   const localId = isEditing ? templateData.id : generateUUID();
   const normalized = {
     id: localId,
     templateCode,
-    metaTemplateId: templateData.metaTemplateId || null,
-    name: templateData.name,
-    category: templateData.category || 'Sales',
-    metaCategory: templateData.metaCategory || 'UTILITY',
-    language: templateData.language || 'en_IN',
-    text: templateData.text,
-    preview: templateData.preview || templateData.text.slice(0, 90),
-    approvalStatus: templateData.approvalStatus || 'APPROVED'
+    metaTemplateId: effectiveMetaId,
+    name: effectiveName,
+    category: effectiveCategory,
+    metaCategory,
+    language,
+    headerType,
+    headerText,
+    headerExample: headerType === 'TEXT' ? String(templateData.headerExample || '').trim() : '',
+    text: templateData.text || '',
+    footerText: String(templateData.footerText || '').trim(),
+    buttons: cleanedButtons,
+    exampleVars: exampleVars.some(Boolean) ? exampleVars : [],
+    preview: templateData.preview || String(templateData.text || '').slice(0, 120),
+    approvalStatus: effectiveStatus
   };
 
   let updatedList;
@@ -2040,7 +2487,11 @@ export async function saveWhatsAppTemplate(templateData) {
         category: normalized.category,
         meta_category: normalized.metaCategory,
         language: normalized.language,
+        header_type: normalized.headerType,
+        header_text: normalized.headerText,
         body_text: normalized.text,
+        footer_text: normalized.footerText,
+        buttons: normalized.buttons,
         preview_text: normalized.preview,
         approval_status: normalized.approvalStatus,
         updated_at: new Date().toISOString()
@@ -2282,6 +2733,47 @@ export async function getWhatsAppWebhookLogs(limit = 15) {
   return [];
 }
 
+export async function markAllWhatsAppChatsRead() {
+  const chats = getWhatsAppChats();
+  const unreadIds = chats.filter((c) => (c.unreadCount || 0) > 0).map((c) => c.id);
+  if (unreadIds.length === 0) return;
+
+  const updated = chats.map((c) =>
+    (c.unreadCount || 0) > 0
+      ? {
+          ...c,
+          unreadCount: 0,
+          messages: (c.messages || []).map((m) =>
+            m.sender === 'customer' ? { ...m, status: 'read' } : m
+          )
+        }
+      : c
+  );
+  setWAData(WHATSAPP_KEYS.CHATS, updated);
+
+  if (isSupabaseConfigured) {
+    const validIds = unreadIds.filter(isValidUUID);
+    if (validIds.length > 0) {
+      try {
+        await Promise.all([
+          supabase
+            .from('whatsapp_chats')
+            .update({ unread_count: 0, updated_at: new Date().toISOString() })
+            .in('id', validIds),
+          supabase
+            .from('whatsapp_messages')
+            .update({ status: 'read', updated_at: new Date().toISOString() })
+            .in('chat_id', validIds)
+            .eq('sender', 'customer')
+            .neq('status', 'read')
+        ]);
+      } catch (err) {
+        console.warn('[whatsappStorageService] markAllWhatsAppChatsRead Supabase error:', err);
+      }
+    }
+  }
+}
+
 // Summary Metrics for Sidebar & Dashboard Badges
 export function getWhatsAppSummary() {
   const chats = getWhatsAppChats();
@@ -2297,6 +2789,15 @@ export function getWhatsAppSummary() {
     openChatsCount,
     unreadChatsCount: unreadChats.length,
     totalUnreadMessages: totalUnreadCount,
-    unassignedChatsCount
+    unassignedChatsCount,
+    unreadChats: unreadChats.map((c) => ({
+      chatId: c.id,
+      name: c.name,
+      phone: c.phone,
+      avatar: c.avatar,
+      unreadCount: c.unreadCount,
+      lastMessage: c.lastMessage,
+      lastMessageTime: c.lastMessageTime
+    }))
   };
 }

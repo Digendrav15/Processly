@@ -627,11 +627,14 @@ Deno.serve(async (req: Request) => {
             // Upsert chat in whatsapp_chats
             let { data: existingChat } = await supabase
               .from('whatsapp_chats')
-              .select('id, erp_data')
+              .select('id, unread_count, customer_name, erp_data')
               .eq('wa_id', waId)
               .limit(1);
 
             let chatId = Array.isArray(existingChat) && existingChat[0]?.id ? existingChat[0].id : null;
+            let currentUnread = Array.isArray(existingChat) && existingChat[0]?.unread_count
+              ? Number(existingChat[0].unread_count) || 0
+              : 0;
             const botPaused = Boolean(
               Array.isArray(existingChat) ? existingChat[0]?.erp_data?.botPaused : false
             );
@@ -700,6 +703,27 @@ Deno.serve(async (req: Request) => {
               status: 'delivered',
               raw_payload: msg,
             });
+
+            const inboundPreview =
+              mapped.text ||
+              (mapped.fileName ? `📄 ${mapped.fileName}` : `[${mapped.mediaType || 'message'}]`);
+            const nowInboundIso = new Date().toISOString();
+            await supabase
+              .from('whatsapp_chats')
+              .update({
+                unread_count: currentUnread + 1,
+                last_message: inboundPreview,
+                last_message_time: nowInboundIso,
+                last_customer_message_at: nowInboundIso,
+                status: 'open',
+                customer_name:
+                  existingChat?.[0]?.customer_name &&
+                  !existingChat[0].customer_name.startsWith('+')
+                    ? existingChat[0].customer_name
+                    : customerName,
+                updated_at: nowInboundIso,
+              })
+              .eq('id', chatId);
 
             await supabase.from('whatsapp_webhook_logs').insert({
               event_type: 'message',

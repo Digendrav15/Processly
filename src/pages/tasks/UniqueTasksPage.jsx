@@ -26,8 +26,10 @@ import {
   AlertCircle,
   X,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Upload
 } from 'lucide-react';
+import { BulkTaskUploadModal } from '../../components/tasks/BulkTaskUploadModal';
 
 export function UniqueTasksPage() {
   const { user, isAdmin, isManager } = useAuth();
@@ -53,6 +55,7 @@ export function UniqueTasksPage() {
   const [taskToDelete, setTaskToDelete] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
   const [feedbackMessage, setFeedbackMessage] = useState(null);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
 
   // 1. Fetch data directly from public.unique_tasks table
   const loadTasks = async (showRefreshIndicator = false) => {
@@ -201,7 +204,7 @@ export function UniqueTasksPage() {
   }, [tasks]);
 
   // Distinct frequencies for Checklist filter dropdown
-  const checklistFrequencyOptions = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'];
+  const checklistFrequencyOptions = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Half-Yearly', 'Yearly', 'Custom', 'Event Based'];
 
   return (
     <div className="space-y-4 max-w-[1600px] mx-auto p-2 sm:p-4 animate-fadeIn">
@@ -250,15 +253,25 @@ export function UniqueTasksPage() {
               <span className="hidden sm:inline">Sync DB</span>
             </button>
 
-            {/* Quick Assign Task Button */}
+            {/* Bulk Upload + Quick Assign Task Buttons */}
             {(isAdmin || isManager) && (
-              <Link
-                to={`/task-assignment?type=${activeTab === 'delegation' ? 'delegation' : 'checklist'}`}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-md shadow-purple-600/20 transition-all cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Assign New Task</span>
-              </Link>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsUploadModalOpen(true)}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Upload Tasks</span>
+                </button>
+                <Link
+                  to={`/task-assignment?type=${activeTab === 'delegation' ? 'delegation' : 'checklist'}`}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-md shadow-purple-600/20 transition-all cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Assign New Task</span>
+                </Link>
+              </>
             )}
           </div>
         </div>
@@ -869,6 +882,12 @@ export function UniqueTasksPage() {
           </div>
         </div>
       )}
+
+      <BulkTaskUploadModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        onSuccess={() => loadTasks(true)}
+      />
     </div>
   );
 }

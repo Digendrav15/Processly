@@ -27,24 +27,24 @@ export const STORAGE_KEYS = {
   ORDER_COUNTER: 'otd_order_counter'
 };
 
-// Default Company Details for Master & PO
+// Default Company Details (Neutral / User Configurable)
 export const DEFAULT_COMPANY_DETAILS = {
   companyName: 'Processly',
   brandName: 'Processly',
-  gstin: '07AAACA1234F1Z8',
-  address: 'Plot No. 42, Udyog Vihar Phase IV',
-  city: 'Gurugram',
-  state: 'Haryana',
-  pincode: '122015',
-  email: 'purchase@gimbooks.com',
-  contactNumber: '+91 (0124) 450-8900',
-  phone: '+91 (0124) 450-8900',
-  website: 'www.gimbooks.com',
-  fax: '(0124) 450-8999',
-  pan: 'AAACA1234F',
-  bankName: 'HDFC Bank Ltd',
-  accountNumber: '50200012345678',
-  ifsc: 'HDFC0000123'
+  gstin: '',
+  address: '',
+  city: '',
+  state: '',
+  pincode: '',
+  email: '',
+  contactNumber: '',
+  phone: '',
+  website: '',
+  fax: '',
+  pan: '',
+  bankName: '',
+  accountNumber: '',
+  ifsc: ''
 };
 
 // Default Purchase Vendors (Clean)
@@ -139,31 +139,15 @@ export function getCurrentUser() {
     return otdUser;
   }
 
-  // Fallback to corporate auth user if present
+  // Fallback to authenticated user storage if present
   try {
-    const authStored = localStorage.getItem('corporate_system_mock_user');
+    const authStored =
+      localStorage.getItem('corporate_system_user') ||
+      localStorage.getItem('auth_user') ||
+      localStorage.getItem('corporate_system_mock_user');
     if (authStored) {
       const parsed = JSON.parse(authStored);
-      if (parsed) {
-        const isAdmin = parsed.role === 'ADMIN' || parsed.userGroup === 'Admin';
-        let mod = false;
-        if (isAdmin && Array.isArray(parsed.allowedModules)) {
-          if (!parsed.allowedModules.includes('petty-expenses')) {
-            parsed.allowedModules.push('petty-expenses');
-            mod = true;
-          }
-          if (!parsed.allowedModules.includes('doc-subscription')) {
-            parsed.allowedModules.push('doc-subscription');
-            mod = true;
-          }
-          if (!parsed.allowedModules.includes('whatsapp')) {
-            parsed.allowedModules.push('whatsapp');
-            mod = true;
-          }
-        }
-        if (mod) {
-          localStorage.setItem('corporate_system_mock_user', JSON.stringify(parsed));
-        }
+      if (parsed && parsed.id !== 'admin-default') {
         return parsed;
       }
     }
@@ -171,19 +155,7 @@ export function getCurrentUser() {
     // Ignore JSON error
   }
 
-  // Default fallback user: Admin
-  const defaultUser = {
-    id: 'admin-default',
-    employee_id: 'EMP-001',
-    full_name: 'Administrator',
-    email: 'admin@processly.com',
-    role: 'ADMIN',
-    userGroup: 'Admin',
-    department_name: 'Management',
-    is_active: true,
-  };
-  setData(STORAGE_KEYS.CURRENT_USER, defaultUser);
-  return defaultUser;
+  return null;
 }
 
 export function setCurrentUser(user) {

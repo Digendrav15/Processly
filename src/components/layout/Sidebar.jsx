@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSystem } from '../../context/SystemContext';
@@ -13,7 +13,8 @@ import { getDocSubSummary, initDocSubData } from '../../services/docSubStorageSe
 import {
   getWhatsAppSummary,
   initWhatsAppSeedData,
-  syncWhatsAppChatsFromDB
+  syncWhatsAppChatsFromDB,
+  subscribeWhatsAppRealtime
 } from '../../services/whatsappStorageService';
 import {
   Building2,
@@ -122,18 +123,30 @@ export function Sidebar() {
     'doc-subscription': 0,
     whatsapp: 0
   });
+  const [checklistCounts, setChecklistCounts] = useState({
+    checklistCount: 0,
+    delegationCount: 0,
+    adminApprovalCount: 0,
+    total: 0,
+  });
 
-  const refreshBadges = async () => {
+  const refreshBadges = useCallback(async () => {
     try {
       initPettyData();
       initDocSubData();
       initWhatsAppSeedData();
 
-      // 1. Checklist pending tasks
-      const tasks = (await taskService.getTasks()) || [];
-      const pendingTasks = tasks.filter(
-        (t) => t.status === 'Pending' || t.status === 'In Progress' || t.status === 'Overdue'
-      ).length;
+      // 1. Checklist & Delegation count = sum of:
+      //    Checklist Task (Today + Overdue) + Delegation Task (Pending) + Admin Approval (Pending Approval)
+      const scopedUser = !isAdmin && !isManager ? user : undefined;
+      const canSeeAdminApproval =
+        isAdmin || hasPagePermission(user, '/checklist/admin-approval', 'view');
+      const chkCounts = await taskService.getChecklistModuleCounts({
+        user: scopedUser,
+        includeAdminApproval: canSeeAdminApproval,
+      });
+      setChecklistCounts(chkCounts);
+      const pendingTasks = chkCounts.total;
 
       // 2. OTD active orders
       const orders = getOTDData(OTD_KEYS.ORDERS, []);
@@ -184,12 +197,19 @@ export function Sidebar() {
     } catch (e) {
       console.error('Error refreshing sidebar badges:', e);
     }
-  };
+  }, [user, isAdmin, isManager]);
 
   useEffect(() => {
     refreshBadges();
     syncWhatsAppChatsFromDB();
+    const unsubscribeWaRealtime = subscribeWhatsAppRealtime();
     const handleStorageUpdate = () => refreshBadges();
+
+    const waSyncInterval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncWhatsAppChatsFromDB().catch(() => {});
+      }
+    }, 8000);
 
     window.addEventListener('task_update', handleStorageUpdate);
     window.addEventListener('otd_storage_update', handleStorageUpdate);
@@ -202,6 +222,8 @@ export function Sidebar() {
     window.addEventListener('storage', handleStorageUpdate);
 
     return () => {
+      clearInterval(waSyncInterval);
+      unsubscribeWaRealtime();
       window.removeEventListener('task_update', handleStorageUpdate);
       window.removeEventListener('otd_storage_update', handleStorageUpdate);
       window.removeEventListener('purchase_storage_update', handleStorageUpdate);
@@ -212,7 +234,7 @@ export function Sidebar() {
       window.removeEventListener('whatsapp_storage_update', handleStorageUpdate);
       window.removeEventListener('storage', handleStorageUpdate);
     };
-  }, []);
+  }, [refreshBadges]);
 
   // System Theme Color & Glow mapping
   const getSystemTheme = (sysId) => {
@@ -463,18 +485,43 @@ export function Sidebar() {
                               (subItem.path.endsWith('?view=users') && location.pathname === subItem.path.split('?')[0] && !location.search)
                             : location.pathname === subItem.path && (!location.search || subItem.path === '/mis-summary');
 
+                          const subCountMap = {
+                            '/tasks/checklist': checklistCounts.checklistCount,
+                            '/tasks/delegation': checklistCounts.delegationCount,
+                            '/checklist/admin-approval': checklistCounts.adminApprovalCount,
+                          };
+                          const isCountedSubPage = Object.prototype.hasOwnProperty.call(subCountMap, subItem.path);
+                          const subBadgeCount = isCountedSubPage
+                            ? subCountMap[subItem.path]
+                            : subItem.path === '/whatsapp/inbox'
+                            ? pendingBadges.whatsapp
+                            : 0;
+
                           return (
                             <NavLink
                               to={subItem.path}
-                              className={`flex items-center space-x-2.5 px-2.5 py-1.5 rounded-lg text-xs transition-all group ${isSubActive
+                              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-all group ${isSubActive
                                 ? sysTheme.activeSub
                                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/60'
                               }`}
                             >
-                              <SubIcon className="w-3.5 h-3.5 shrink-0 opacity-80 group-hover:opacity-100" />
-                              <span className="truncate tracking-tight font-medium text-[11.5px]">
-                                {subItem.label}
+                              <span className="flex items-center space-x-2.5 min-w-0">
+                                <SubIcon className="w-3.5 h-3.5 shrink-0 opacity-80 group-hover:opacity-100" />
+                                <span className="truncate tracking-tight font-medium text-[11.5px]">
+                                  {subItem.label}
+                                </span>
                               </span>
+                              {(isCountedSubPage || subBadgeCount > 0) && (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-black shrink-0 ${
+                                    subBadgeCount > 0
+                                      ? 'bg-rose-500 text-white'
+                                      : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {subBadgeCount}
+                                </span>
+                              )}
                             </NavLink>
                           );
                         })()}

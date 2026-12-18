@@ -482,10 +482,12 @@ export function GlobalChatAgent() {
     };
   };
 
+  const isWhatsAppInbox = location.pathname.startsWith('/whatsapp/inbox');
+
   return (
     <>
-      {/* Floating Action Button (FAB) - Draggable Ask Agent Pill */}
-      {!isOpen && (
+      {/* Floating Action Button (FAB) - Draggable Ask Agent Pill (hidden inside WhatsApp Inbox so it never blocks Send/Voice buttons) */}
+      {!isOpen && !isWhatsAppInbox && (
         <div
           ref={buttonRef}
           onMouseDown={handleDragStart}

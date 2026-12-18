@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { MobileDrawer } from './MobileDrawer';
@@ -10,6 +10,8 @@ import { GlobalChatAgent } from '../chatAgent/GlobalChatAgent';
 
 export function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const location = useLocation();
+  const isWhatsAppInbox = location.pathname === '/whatsapp/inbox';
 
   return (
     <ErrorBoundary>
@@ -21,9 +23,15 @@ export function AppLayout() {
         <MobileDrawer isOpen={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} />
 
         {/* Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0 pb-24 md:pb-0">
+        <div className={`flex-1 flex flex-col min-w-0 ${isWhatsAppInbox ? 'pb-0' : 'pb-24 md:pb-0'}`}>
           <Header onOpenMobileMenu={() => setMobileMenuOpen(true)} />
-          <main className="flex-1 px-3 py-3 md:px-6 md:py-3.5 w-full max-w-[1700px] mx-auto">
+          <main
+            className={
+              isWhatsAppInbox
+                ? 'flex-1 p-0 w-full max-w-full overflow-hidden'
+                : 'flex-1 px-3 py-3 md:px-6 md:py-3.5 w-full max-w-[1700px] mx-auto'
+            }
+          >
             {/* Mobile Sub-Navigation Pills for Active Module */}
             <MobileSubNavBar />
             <Outlet />

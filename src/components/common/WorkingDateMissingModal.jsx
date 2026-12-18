@@ -7,19 +7,29 @@ import {
   ArrowRight,
   ShieldAlert,
   Clock,
-  ExternalLink,
+  CheckCircle2,
 } from 'lucide-react';
+import { workingCalendarService, parseLocalDate, formatDateYYYYMMDD } from '../../services/workingCalendarService';
 
 export function WorkingDateMissingModal({ isOpen: propIsOpen, onClose: propOnClose, missingDateInfo: propInfo }) {
   const navigate = useNavigate();
   const [internalOpen, setInternalOpen] = useState(false);
   const [internalInfo, setInternalInfo] = useState(null);
+  const [manualEndDate, setManualEndDate] = useState('');
+  const [isExtending, setIsExtending] = useState(false);
+  const [extendSuccess, setExtendSuccess] = useState('');
 
   // Listen to global event so any module can trigger it easily
   useEffect(() => {
     const handleGlobalTrigger = (e) => {
       if (e?.detail) {
         setInternalInfo(e.detail);
+        setExtendSuccess('');
+        const target = e.detail.date && e.detail.date !== 'N/A' ? e.detail.date : e.detail.endDate;
+        const base = parseLocalDate(target || e.detail.endDate || new Date());
+        if (base) {
+          setManualEndDate(formatDateYYYYMMDD(base));
+        }
         setInternalOpen(true);
       }
     };
@@ -33,17 +43,32 @@ export function WorkingDateMissingModal({ isOpen: propIsOpen, onClose: propOnClo
     date: 'N/A',
     dayDDD: 'N/A',
     weekNo: 'N/A',
-    endDate: 'N/A',
+    endDate: workingCalendarService.getConfig().endDate,
   };
 
   const handleClose = () => {
     if (propOnClose) propOnClose();
     setInternalOpen(false);
+    setExtendSuccess('');
   };
 
   const handleGoToMasters = () => {
     handleClose();
     navigate('/masters?tab=WorkingDayCalendar');
+  };
+
+  const handleQuickExtend = async (targetDate) => {
+    if (!targetDate) return;
+    setIsExtending(true);
+    setExtendSuccess('');
+    try {
+      await workingCalendarService.extendCalendarRange(targetDate, null, 'Quick Extend Modal');
+      setExtendSuccess(`Task Calendar extended up to ${targetDate}. You can save your task now.`);
+    } catch (err) {
+      alert(err.message || 'Failed to extend Task Calendar.');
+    } finally {
+      setIsExtending(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -127,12 +152,36 @@ export function WorkingDateMissingModal({ isOpen: propIsOpen, onClose: propOnClo
             </table>
           </div>
 
-          <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-2">
-            <span className="text-amber-500 font-bold shrink-0">💡 Note:</span>
-            <span>
-              To allow tasks in future years (e.g. up to 2028 or beyond), update the End Date in the{' '}
-              <strong>Working Day Calendar</strong> under Masters.
-            </span>
+          <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+            <div className="flex items-start gap-2">
+              <span className="text-amber-500 font-bold shrink-0">Calendar Limit:</span>
+              <span>
+                Task Calendar by default <strong>1 year</strong> tak limited rehta hai. Isko manually neeche form se aage extend kar sakte hain:
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <input
+                type="date"
+                value={manualEndDate || (info.date !== 'N/A' ? info.date : info.endDate)}
+                min={info.endDate !== 'N/A' ? info.endDate : undefined}
+                onChange={(e) => setManualEndDate(e.target.value)}
+                className="flex-1 min-w-[140px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-900 dark:text-white"
+              />
+              <button
+                type="button"
+                disabled={isExtending}
+                onClick={() => handleQuickExtend(manualEndDate || info.date)}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-[11px] cursor-pointer disabled:opacity-50"
+              >
+                {isExtending ? 'Extending...' : 'Extend Now'}
+              </button>
+            </div>
+            {extendSuccess && (
+              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold text-[11px]">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{extendSuccess}</span>
+              </div>
+            )}
           </div>
         </div>
 

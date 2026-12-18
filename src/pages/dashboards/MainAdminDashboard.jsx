@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { taskService } from '../../services/taskService';
+import { taskService, isChecklistTodayOrOverdue } from '../../services/taskService';
 import { getData as getOTDData, STORAGE_KEYS as OTD_KEYS, initOTDData } from '../../services/otdStorageService';
 import { getPurchaseData, PURCHASE_STORAGE_KEYS, initPurchaseData } from '../../services/purchaseStorageService';
 import { getData as getLTOData, LTO_KEYS, initLTOData } from '../../services/leadToOrderStorageService';
@@ -48,9 +48,15 @@ export function MainAdminDashboard() {
       initDocSubData();
       initWhatsAppSeedData();
 
-      // 1. Checklist & Tasks
+      // 1. Checklist & Tasks (Keep only Today/Overdue pending checklist items + delegation + completed)
       const tasksData = await taskService.getTasks();
-      setTasks(tasksData || []);
+      const filteredMainTasks = (tasksData || []).filter((t) => {
+        if (t.type === 'checklist' && t.status !== 'Completed') {
+          return isChecklistTodayOrOverdue(t);
+        }
+        return true;
+      });
+      setTasks(filteredMainTasks);
 
       // 2. Order To Delivery
       const ordersData = getOTDData(OTD_KEYS.ORDERS, []);

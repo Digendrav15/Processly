@@ -9,7 +9,10 @@ export function MobileSubNavBar() {
   const { isAdmin, isManager, user } = useAuth();
   const scrollRef = useRef(null);
 
-  const isMainDashboard = location.pathname === '/dashboard' || location.pathname === '/admin/dashboard';
+  const isMainDashboard =
+    location.pathname === '/dashboard' ||
+    location.pathname === '/admin/dashboard' ||
+    location.pathname === '/whatsapp/inbox';
 
   const validNavItems = (currentSystem?.navItems || []).filter((item) => {
     if (item.adminOnly && !isAdmin) return false;

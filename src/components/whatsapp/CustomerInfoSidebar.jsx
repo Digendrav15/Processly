@@ -179,7 +179,7 @@ export default function CustomerInfoSidebar({
   };
 
   return (
-    <div className="w-80 sm:w-96 h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col flex-shrink-0 overflow-y-auto animate-in slide-in-from-right-4 duration-200">
+    <div className="w-full sm:w-96 h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col flex-shrink-0 overflow-y-auto animate-in slide-in-from-right-4 duration-200">
       {/* Header */}
       <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between sticky top-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs z-10">
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-2">

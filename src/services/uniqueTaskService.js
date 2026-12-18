@@ -1,4 +1,10 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  workingCalendarService,
+  parseLocalDate,
+  formatDateYYYYMMDD,
+  normalizeFrequencyName,
+} from './workingCalendarService';
 
 const STORAGE_KEYS = {
   UNIQUE_TASKS: 'processly_unique_tasks',
@@ -12,7 +18,7 @@ function getLocal(key) {
   try {
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : [];
-  } catch (e) {
+  } catch {
     return [];
   }
 }
@@ -20,19 +26,37 @@ function getLocal(key) {
 function setLocal(key, data) {
   try {
     localStorage.setItem(key, JSON.stringify(data));
+    window.dispatchEvent(new CustomEvent('otd_storage_update', { detail: { key } }));
+    window.dispatchEvent(new CustomEvent('task_update'));
   } catch (e) {
     console.error('Failed to save to local storage', key, e);
   }
+}
+
+function addMonthsPreservingDay(baseDate, monthsToAdd) {
+  const targetYear = baseDate.getFullYear();
+  const targetMonth = baseDate.getMonth() + monthsToAdd;
+  const origDay = baseDate.getDate();
+  const firstOfTargetMonth = new Date(targetYear, targetMonth, 1);
+  const lastDayOfTargetMonth = new Date(
+    firstOfTargetMonth.getFullYear(),
+    firstOfTargetMonth.getMonth() + 1,
+    0
+  ).getDate();
+  return new Date(
+    firstOfTargetMonth.getFullYear(),
+    firstOfTargetMonth.getMonth(),
+    Math.min(origDay, lastDayOfTargetMonth)
+  );
 }
 
 // Calculate delay between planned date and actual date
 export function calculateTimeDelay(plannedDate, actualDate) {
   if (!plannedDate || !actualDate) return 'On Time';
   try {
-    const p = new Date(plannedDate);
-    const a = new Date(actualDate);
-    p.setHours(0, 0, 0, 0);
-    a.setHours(0, 0, 0, 0);
+    const p = parseLocalDate(plannedDate);
+    const a = parseLocalDate(actualDate);
+    if (!p || !a) return 'On Time';
     const diffMs = a.getTime() - p.getTime();
     const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
     if (diffDays <= 0) {
@@ -40,79 +64,130 @@ export function calculateTimeDelay(plannedDate, actualDate) {
       return `${Math.abs(diffDays)} Day${Math.abs(diffDays) > 1 ? 's' : ''} Early`;
     }
     return `${diffDays} Day${diffDays > 1 ? 's' : ''} Late`;
-  } catch (e) {
+  } catch {
     return 'On Time';
   }
 }
 
-// Generate recurring dates between start and end date
-function generateDatesForFrequency(startDateStr, endDateStr, frequency) {
-  const dates = [];
-  const start = startDateStr ? new Date(startDateStr) : new Date();
-  const end = endDateStr ? new Date(endDateStr) : new Date(start);
+/**
+ * Generates calendar-aware planned dates for all Checklist frequencies:
+ * [Daily, Weekly, Monthly, Quarterly, Half-Yearly/Halfly, Yearly, Custom, Event Based]
+ * - Week Off days (e.g. Sunday): Zero tasks generated (Daily skipped; others shift next working day)
+ * - Holiday dates: Zero tasks generated on Holiday; Daily skipped; others shift -1 day prior
+ * - Calendar End Date (1-year default): Throws Working Date Missing if range exceeds endDate
+ */
+export function generateDatesForFrequency(startDateStr, endDateStr, frequency, customIntervalDays = 1) {
+  const start = parseLocalDate(startDateStr) || parseLocalDate(new Date());
+  const rawEnd = parseLocalDate(endDateStr) || new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const targetEnd = rawEnd < start ? new Date(start.getFullYear(), start.getMonth(), start.getDate()) : rawEnd;
 
-  if (isNaN(start.getTime())) {
-    return [new Date().toISOString().split('T')[0]];
+  const normFreq = normalizeFrequencyName(frequency);
+  const startValidation = workingCalendarService.validatePlannedDate(start, normFreq);
+  const endValidation = workingCalendarService.validatePlannedDate(targetEnd, normFreq);
+
+  if (startValidation.isMissing) {
+    workingCalendarService.triggerWorkingDateMissingPopup(startValidation.info);
+    throw new Error(
+      `Working Date Missing: Start date ${startValidation.info.date} exceeds Task Calendar limit (${startValidation.info.endDate}).`
+    );
+  }
+  if (endValidation.isMissing) {
+    workingCalendarService.triggerWorkingDateMissingPopup(endValidation.info);
+    throw new Error(
+      `Working Date Missing: End date ${endValidation.info.date} exceeds Task Calendar limit (${endValidation.info.endDate}).`
+    );
   }
 
-  const freq = (frequency || '').toLowerCase().trim();
-  const curr = new Date(start);
-  const targetEnd = isNaN(end.getTime()) || end < start ? new Date(start) : new Date(end);
+  const seenDates = new Set();
 
-  if (freq === 'daily') {
-    while (curr <= targetEnd) {
-      dates.push(curr.toISOString().split('T')[0]);
-      curr.setDate(curr.getDate() + 1);
+  if (normFreq === 'Event Based') {
+    const resolved = workingCalendarService.resolveScheduledDate(start, 'Event Based');
+    if (!resolved.skipDay && resolved.plannedDate) {
+      seenDates.add(resolved.plannedDate);
     }
-  } else if (freq === 'weekly') {
-    while (curr <= targetEnd) {
-      dates.push(curr.toISOString().split('T')[0]);
-      curr.setDate(curr.getDate() + 7);
-    }
-  } else if (freq === 'monthly') {
-    while (curr <= targetEnd) {
-      dates.push(curr.toISOString().split('T')[0]);
-      curr.setMonth(curr.getMonth() + 1);
-    }
-  } else {
-    // Default single instance
-    dates.push(curr.toISOString().split('T')[0]);
+    return Array.from(seenDates);
   }
 
-  return dates.length > 0 ? dates : [start.toISOString().split('T')[0]];
+  let curr = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  let stepIndex = 0;
+  const maxIterations = 1200;
+  const customStep = Math.max(1, Number.parseInt(customIntervalDays, 10) || 1);
+
+  while (curr <= targetEnd && stepIndex < maxIterations) {
+    const resolved = workingCalendarService.resolveScheduledDate(curr, normFreq);
+    if (resolved.isMissing) {
+      workingCalendarService.triggerWorkingDateMissingPopup(resolved.info);
+      throw new Error(
+        `Working Date Missing: Planned date ${resolved.info.date} exceeds Task Calendar limit (${resolved.info.endDate}).`
+      );
+    }
+
+    if (!resolved.skipDay && resolved.plannedDate) {
+      seenDates.add(resolved.plannedDate);
+    }
+
+    stepIndex++;
+    if (normFreq === 'Daily') {
+      curr = new Date(curr.getFullYear(), curr.getMonth(), curr.getDate() + 1);
+    } else if (normFreq === 'Weekly') {
+      curr = new Date(curr.getFullYear(), curr.getMonth(), curr.getDate() + 7);
+    } else if (normFreq === 'Monthly') {
+      curr = addMonthsPreservingDay(start, stepIndex);
+    } else if (normFreq === 'Quarterly') {
+      curr = addMonthsPreservingDay(start, stepIndex * 3);
+    } else if (normFreq === 'Half-Yearly') {
+      curr = addMonthsPreservingDay(start, stepIndex * 6);
+    } else if (normFreq === 'Yearly') {
+      curr = addMonthsPreservingDay(start, stepIndex * 12);
+    } else if (normFreq === 'Custom') {
+      curr = new Date(curr.getFullYear(), curr.getMonth(), curr.getDate() + customStep);
+    } else {
+      break;
+    }
+  }
+
+  return Array.from(seenDates);
 }
 
 // Helper to determine if frequency represents One Time / Delegation
 export function isDelegationFrequency(frequency) {
-  if (!frequency) return false;
-  const f = String(frequency).toLowerCase().trim();
-  return (
-    f === 'one time' ||
-    f === 'on time' ||
-    f === 'one-time' ||
-    f === 'on-time' ||
-    f === 'onetime' ||
-    f === 'once'
-  );
+  return normalizeFrequencyName(frequency) === 'One Time';
 }
 
 export const uniqueTaskService = {
-  // 1. CREATE UNIQUE TASK (Routes to delegation or checklist)
+  // 1. CREATE UNIQUE TASK (Routes One Time -> delegation, recurring/event -> checklist)
   async createUniqueTask(taskData, currentUser) {
-    const isOneTime = isDelegationFrequency(taskData.frequency);
+    const normFreq = normalizeFrequencyName(taskData.frequency || 'One Time');
+    const isOneTime = normFreq === 'One Time';
 
-    const uniqueId = taskData.unique_id || `UT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+    const uniqueId =
+      taskData.unique_id ||
+      `UT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
     const givenBy = taskData.given_by || currentUser?.full_name || currentUser?.name || 'Admin';
     const doerName = taskData.name || taskData.assigned_to_name || 'Team Member';
-    const department = taskData.department || 'Operations';
+    const department = taskData.department || taskData.department_name || 'Operations';
+    const priority = taskData.priority || 'Medium';
     const description = taskData.description || taskData.title || '';
-    const startDate = taskData.start_date || new Date().toISOString().split('T')[0];
-    const endDate = taskData.end_date || taskData.due_date ? (taskData.end_date || taskData.due_date).split('T')[0] : startDate;
-    const frequency = isOneTime ? 'One Time' : (taskData.frequency || 'Daily');
+    const startDate = formatDateYYYYMMDD(taskData.start_date || new Date());
+    const rawEnd = taskData.end_date || taskData.due_date || startDate;
+    const endDate = formatDateYYYYMMDD(rawEnd) || startDate;
+    const customIntervalDays = Math.max(1, Number.parseInt(taskData.custom_interval_days ?? taskData.customIntervalDays ?? 1, 10) || 1);
+    const eventName = taskData.event_name || taskData.eventName || null;
     const reminderRequired = Boolean(taskData.reminder_required ?? taskData.reminder_enabled);
     const attachmentEnable = Boolean(taskData.attachment_enable ?? taskData.required_attachment);
 
-    const uniquePayload = {
+    // Enforce 1-Year / Configured Task Calendar Boundary before creating any record
+    const startValidation = workingCalendarService.validatePlannedDate(startDate, normFreq);
+    const endValidation = workingCalendarService.validatePlannedDate(endDate, normFreq);
+    if (startValidation.isMissing || endValidation.isMissing) {
+      const missingInfo = startValidation.isMissing ? startValidation.info : endValidation.info;
+      workingCalendarService.triggerWorkingDateMissingPopup(missingInfo);
+      throw new Error(
+        `Working Date Missing: Date ${missingInfo.date} exceeds Task Calendar limit (${missingInfo.endDate}). Please extend the Task Calendar manually.`
+      );
+    }
+
+    const baseUniquePayload = {
       unique_id: uniqueId,
       given_by: givenBy,
       name: doerName,
@@ -120,36 +195,56 @@ export const uniqueTaskService = {
       description,
       start_date: startDate,
       end_date: endDate,
-      frequency,
+      frequency: normFreq,
       reminder_required: reminderRequired,
       attachment_enable: attachmentEnable,
+    };
+
+    const fullUniquePayload = {
+      ...baseUniquePayload,
+      priority,
+      custom_interval_days: customIntervalDays,
+      event_name: eventName,
     };
 
     let insertedUnique = null;
 
     if (isSupabaseConfigured) {
-      try {
-        const { data, error } = await supabase
+      let { data, error } = await supabase
+        .from('unique_tasks')
+        .insert([fullUniquePayload])
+        .select()
+        .single();
+
+      // Retry without optional columns if schema hasn't added them yet
+      if (error && error.code === 'PGRST204') {
+        const retry = await supabase
           .from('unique_tasks')
-          .insert([uniquePayload])
+          .insert([baseUniquePayload])
           .select()
           .single();
-
-        if (!error && data) {
-          insertedUnique = data;
-        } else if (error) {
-          console.warn('[uniqueTaskService] insert unique_tasks error:', error.message);
-        }
-      } catch (err) {
-        console.warn('[uniqueTaskService] Supabase insert failed, fallback:', err);
+        data = retry.data;
+        error = retry.error;
       }
-    }
 
-    if (!insertedUnique) {
+      if (error) {
+        if (String(error.message || '').includes('WORKING_DATE_MISSING')) {
+          workingCalendarService.triggerWorkingDateMissingPopup(endValidation.info);
+        }
+        throw new Error(error.message || 'Failed to insert task into Supabase unique_tasks.');
+      }
+
+      insertedUnique = data;
+      const localList = getLocal(STORAGE_KEYS.UNIQUE_TASKS).filter(
+        (t) => t.unique_id !== insertedUnique.unique_id
+      );
+      localList.unshift(insertedUnique);
+      setLocal(STORAGE_KEYS.UNIQUE_TASKS, localList);
+    } else {
       const localList = getLocal(STORAGE_KEYS.UNIQUE_TASKS);
       insertedUnique = {
-        task_id: Date.now(),
-        ...uniquePayload,
+        task_id: Date.now() + Math.floor(Math.random() * 100),
+        ...fullUniquePayload,
         created_at: new Date().toISOString(),
       };
       localList.unshift(insertedUnique);
@@ -159,107 +254,163 @@ export const uniqueTaskService = {
     const taskId = insertedUnique.task_id;
 
     // Dual-Layer Routing check:
-    // If DB trigger ran in Postgres, record is already inserted. If not, client handles routing:
+    // If Postgres trigger ran inside Supabase, rows already exist. Otherwise client fallback routes accurately:
     if (isOneTime) {
       let delExisting = false;
       if (isSupabaseConfigured) {
         try {
-          const { data } = await supabase.from('delegation').select('id').eq('unique_id', uniqueId);
+          const { data } = await supabase.from('delegation').select('id').eq('unique_id', uniqueId).limit(1);
           if (data && data.length > 0) delExisting = true;
-        } catch (e) {}
+        } catch {
+          // ignore
+        }
       }
 
       if (!delExisting) {
-        const delPayload = {
-          task_id: taskId,
-          unique_id: uniqueId,
-          given_by: givenBy,
-          name: doerName,
-          department,
-          description,
-          start_date: startDate,
-          frequency: 'One Time',
-          reminder_required: reminderRequired,
-          attachment_enable: attachmentEnable,
-          planned_date: endDate || startDate,
-          actual_date: null,
-          time_delay: null,
-          status: 'Pending',
-          remarks: null,
-          attachment: null,
-        };
+        const resolvedDelegation = workingCalendarService.resolveScheduledDate(endDate || startDate, 'One Time');
+        if (resolvedDelegation.plannedDate) {
+          const delPayload = {
+            task_id: taskId,
+            unique_id: uniqueId,
+            given_by: givenBy,
+            name: doerName,
+            department,
+            priority,
+            description,
+            start_date: startDate,
+            frequency: 'One Time',
+            reminder_required: reminderRequired,
+            attachment_enable: attachmentEnable,
+            planned_date: resolvedDelegation.plannedDate,
+            actual_date: null,
+            time_delay: null,
+            status: 'Pending',
+            remarks: null,
+            attachment: null,
+          };
 
-        if (isSupabaseConfigured) {
-          try {
-            await supabase.from('delegation').insert([delPayload]);
-          } catch (e) {
-            console.warn('[uniqueTaskService] delegation insert fallback:', e);
+          if (isSupabaseConfigured) {
+            try {
+              const { error: delErr } = await supabase.from('delegation').insert([delPayload]);
+              if (delErr && delErr.code === 'PGRST204') {
+                const { priority: _p, ...baseDelPayload } = delPayload;
+                await supabase.from('delegation').insert([baseDelPayload]);
+              }
+            } catch (e) {
+              console.warn('[uniqueTaskService] delegation insert fallback:', e);
+            }
           }
-        }
 
-        const localDel = getLocal(STORAGE_KEYS.DELEGATION);
-        localDel.unshift({
-          id: Date.now(),
-          ...delPayload,
-          created_at: new Date().toISOString(),
-        });
-        setLocal(STORAGE_KEYS.DELEGATION, localDel);
+          const localDel = getLocal(STORAGE_KEYS.DELEGATION);
+          localDel.unshift({
+            id: Date.now() + Math.floor(Math.random() * 100),
+            ...delPayload,
+            created_at: new Date().toISOString(),
+          });
+          setLocal(STORAGE_KEYS.DELEGATION, localDel);
+        }
       }
     } else {
-      // Checklist Recurring Routing
+      // Checklist Recurring / Event Based Routing
       let chkExisting = false;
       if (isSupabaseConfigured) {
         try {
-          const { data } = await supabase.from('checklist').select('id').eq('unique_id', uniqueId);
+          const { data } = await supabase.from('checklist').select('id').eq('unique_id', uniqueId).limit(1);
           if (data && data.length > 0) chkExisting = true;
-        } catch (e) {}
+        } catch {
+          // ignore
+        }
       }
 
       if (!chkExisting) {
-        const dates = generateDatesForFrequency(startDate, endDate, frequency);
-        const checklistRows = dates.map((plannedDate, index) => ({
-          task_id: taskId,
-          unique_id: uniqueId,
-          given_by: givenBy,
-          name: doerName,
-          department,
-          description,
-          start_date: startDate,
-          frequency,
-          reminder_required: reminderRequired,
-          attachment_enable: attachmentEnable,
-          planned_date: plannedDate,
-          actual_date: null,
-          time_delay: null,
-          status: 'Pending',
-          remarks: null,
-          attachment: null,
-        }));
+        const dates = generateDatesForFrequency(startDate, endDate, normFreq, customIntervalDays);
+        if (dates.length > 0) {
+          const checklistRows = dates.map((plannedDate) => ({
+            task_id: taskId,
+            unique_id: uniqueId,
+            given_by: givenBy,
+            name: doerName,
+            department,
+            priority,
+            description,
+            start_date: startDate,
+            frequency: normFreq,
+            reminder_required: reminderRequired,
+            attachment_enable: attachmentEnable,
+            planned_date: plannedDate,
+            actual_date: null,
+            time_delay: null,
+            status: 'Pending',
+            remarks: null,
+            attachment: null,
+          }));
 
-        if (isSupabaseConfigured) {
-          try {
-            await supabase.from('checklist').insert(checklistRows);
-          } catch (e) {
-            console.warn('[uniqueTaskService] checklist insert fallback:', e);
+          if (isSupabaseConfigured) {
+            try {
+              const { error: chkErr } = await supabase.from('checklist').insert(checklistRows);
+              if (chkErr && chkErr.code === 'PGRST204') {
+                const baseRows = checklistRows.map(({ priority: _p, ...rest }) => rest);
+                await supabase.from('checklist').insert(baseRows);
+              }
+            } catch (e) {
+              console.warn('[uniqueTaskService] checklist insert fallback:', e);
+            }
           }
-        }
 
-        const localChk = getLocal(STORAGE_KEYS.CHECKLIST);
-        checklistRows.forEach((row, idx) => {
-          localChk.unshift({
-            id: Date.now() + idx,
-            ...row,
-            created_at: new Date().toISOString(),
+          const localChk = getLocal(STORAGE_KEYS.CHECKLIST);
+          const baseId = Date.now();
+          checklistRows.forEach((row, idx) => {
+            localChk.unshift({
+              id: baseId + idx,
+              ...row,
+              created_at: new Date().toISOString(),
+            });
           });
-        });
-        setLocal(STORAGE_KEYS.CHECKLIST, localChk);
+          setLocal(STORAGE_KEYS.CHECKLIST, localChk);
+        }
       }
     }
 
     return insertedUnique;
   },
 
-  // 2. GET UNIQUE TASKS
+  // 1B. BULK UPLOAD UNIQUE TASKS (Excel / CSV -> unique_tasks -> triggers Delegation / Checklist)
+  async createBulkUniqueTasks(rows = [], currentUser) {
+    const summary = {
+      total: rows.length,
+      created: 0,
+      delegationCount: 0,
+      checklistCount: 0,
+      failed: 0,
+      errors: [],
+    };
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      try {
+        const normFreq = normalizeFrequencyName(row.frequency || 'One Time');
+        const created = await this.createUniqueTask(
+          {
+            ...row,
+            frequency: normFreq,
+          },
+          currentUser
+        );
+        if (created) {
+          summary.created++;
+          if (normFreq === 'One Time') summary.delegationCount++;
+          else summary.checklistCount++;
+        }
+      } catch (err) {
+        summary.failed++;
+        summary.errors.push(`Row ${i + 1}: ${err.message}`);
+      }
+    }
+
+    return summary;
+  },
+
+  // 2. GET UNIQUE TASKS (Strictly from Supabase when configured; zero local dummy fallback)
   async getUniqueTasks(filters = {}) {
     let list = [];
     if (isSupabaseConfigured) {
@@ -272,13 +423,17 @@ export const uniqueTaskService = {
         if (!error && Array.isArray(data)) {
           list = data;
           setLocal(STORAGE_KEYS.UNIQUE_TASKS, list);
+        } else {
+          if (error) console.warn('[uniqueTaskService] getUniqueTasks Supabase error:', error.message);
+          setLocal(STORAGE_KEYS.UNIQUE_TASKS, []);
+          list = [];
         }
       } catch (e) {
         console.warn('[uniqueTaskService] getUniqueTasks failed:', e);
+        setLocal(STORAGE_KEYS.UNIQUE_TASKS, []);
+        list = [];
       }
-    }
-
-    if (list.length === 0) {
+    } else {
       list = getLocal(STORAGE_KEYS.UNIQUE_TASKS);
     }
 
@@ -321,7 +476,7 @@ export const uniqueTaskService = {
     return list;
   },
 
-  // 3. GET DELEGATION TASKS
+  // 3. GET DELEGATION TASKS (Strictly from Supabase when configured; zero local dummy fallback)
   async getDelegationTasks(filters = {}) {
     let list = [];
     if (isSupabaseConfigured) {
@@ -334,13 +489,17 @@ export const uniqueTaskService = {
         if (!error && Array.isArray(data)) {
           list = data;
           setLocal(STORAGE_KEYS.DELEGATION, list);
+        } else {
+          if (error) console.warn('[uniqueTaskService] getDelegationTasks Supabase error:', error.message);
+          setLocal(STORAGE_KEYS.DELEGATION, []);
+          list = [];
         }
       } catch (e) {
         console.warn('[uniqueTaskService] getDelegationTasks failed:', e);
+        setLocal(STORAGE_KEYS.DELEGATION, []);
+        list = [];
       }
-    }
-
-    if (list.length === 0) {
+    } else {
       list = getLocal(STORAGE_KEYS.DELEGATION);
     }
 
@@ -371,7 +530,7 @@ export const uniqueTaskService = {
     return list;
   },
 
-  // 4. GET CHECKLIST TASKS
+  // 4. GET CHECKLIST TASKS (Strictly from Supabase when configured; zero local dummy fallback)
   async getChecklistTasks(filters = {}) {
     let list = [];
     if (isSupabaseConfigured) {
@@ -384,13 +543,17 @@ export const uniqueTaskService = {
         if (!error && Array.isArray(data)) {
           list = data;
           setLocal(STORAGE_KEYS.CHECKLIST, list);
+        } else {
+          if (error) console.warn('[uniqueTaskService] getChecklistTasks Supabase error:', error.message);
+          setLocal(STORAGE_KEYS.CHECKLIST, []);
+          list = [];
         }
       } catch (e) {
         console.warn('[uniqueTaskService] getChecklistTasks failed:', e);
+        setLocal(STORAGE_KEYS.CHECKLIST, []);
+        list = [];
       }
-    }
-
-    if (list.length === 0) {
+    } else {
       list = getLocal(STORAGE_KEYS.CHECKLIST);
     }
 
@@ -429,13 +592,12 @@ export const uniqueTaskService = {
     // 1. Fetch current task
     let task = null;
     if (isSupabaseConfigured) {
-      try {
-        const { data } = await supabase.from(table).select('*').eq('id', id).single();
-        if (data) task = data;
-      } catch (e) {}
-    }
-
-    if (!task) {
+      const { data, error } = await supabase.from(table).select('*').eq('id', id).single();
+      if (error) {
+        throw new Error(error.message || `Task not found in Supabase ${table}.`);
+      }
+      task = data;
+    } else {
       const localList = getLocal(localKey);
       task = localList.find((t) => String(t.id) === String(id));
     }
@@ -455,10 +617,9 @@ export const uniqueTaskService = {
 
     // Update in Supabase
     if (isSupabaseConfigured) {
-      try {
-        await supabase.from(table).update(updatePayload).eq('id', id);
-      } catch (e) {
-        console.warn(`[uniqueTaskService] update ${table} error:`, e);
+      const { error: updErr } = await supabase.from(table).update(updatePayload).eq('id', id);
+      if (updErr) {
+        throw new Error(updErr.message || `Failed to update ${table} in Supabase.`);
       }
     }
 
@@ -523,7 +684,7 @@ export const uniqueTaskService = {
     return { ...task, ...updatePayload };
   },
 
-  // 6. GET ADMIN DONE RECORDS (For Admin Approval Page)
+  // 6. GET ADMIN DONE RECORDS (Strictly from Supabase when configured; zero local dummy fallback)
   async getAdminDoneTasks(filters = {}) {
     let list = [];
     if (isSupabaseConfigured) {
@@ -536,13 +697,17 @@ export const uniqueTaskService = {
         if (!error && Array.isArray(data)) {
           list = data;
           setLocal(STORAGE_KEYS.ADMIN_DONE, list);
+        } else {
+          if (error) console.warn('[uniqueTaskService] getAdminDoneTasks Supabase error:', error.message);
+          setLocal(STORAGE_KEYS.ADMIN_DONE, []);
+          list = [];
         }
       } catch (e) {
         console.warn('[uniqueTaskService] getAdminDoneTasks failed:', e);
+        setLocal(STORAGE_KEYS.ADMIN_DONE, []);
+        list = [];
       }
-    }
-
-    if (list.length === 0) {
+    } else {
       list = getLocal(STORAGE_KEYS.ADMIN_DONE);
     }
 
@@ -581,10 +746,9 @@ export const uniqueTaskService = {
     };
 
     if (isSupabaseConfigured) {
-      try {
-        await supabase.from('admin_done').update(updatePayload).eq('id', id);
-      } catch (e) {
-        console.warn('[uniqueTaskService] approveAdminTask Supabase error:', e);
+      const { error } = await supabase.from('admin_done').update(updatePayload).eq('id', id);
+      if (error) {
+        throw new Error(error.message || 'Failed to approve task in Supabase.');
       }
     }
 
@@ -656,15 +820,14 @@ export const uniqueTaskService = {
   // 8b. UPDATE UNIQUE TASK
   async updateUniqueTask(taskId, uniqueId, updates) {
     if (isSupabaseConfigured) {
-      try {
-        const query = supabase.from('unique_tasks').update(updates);
-        if (taskId) {
-          await query.eq('task_id', taskId);
-        } else if (uniqueId) {
-          await query.eq('unique_id', uniqueId);
-        }
-      } catch (e) {
-        console.warn('[uniqueTaskService] updateUniqueTask Supabase error:', e);
+      const query = supabase.from('unique_tasks').update(updates);
+      const { error } = taskId
+        ? await query.eq('task_id', taskId)
+        : uniqueId
+          ? await query.eq('unique_id', uniqueId)
+          : { error: null };
+      if (error) {
+        throw new Error(error.message || 'Failed to update unique_tasks in Supabase.');
       }
     }
 
@@ -681,14 +844,13 @@ export const uniqueTaskService = {
   // 9. DELETE UNIQUE TASK (Cascades delete to delegation, checklist, admin_done)
   async deleteUniqueTask(taskId, uniqueId) {
     if (isSupabaseConfigured) {
-      try {
-        if (taskId) {
-          await supabase.from('unique_tasks').delete().eq('task_id', taskId);
-        } else if (uniqueId) {
-          await supabase.from('unique_tasks').delete().eq('unique_id', uniqueId);
-        }
-      } catch (e) {
-        console.warn('[uniqueTaskService] deleteUniqueTask Supabase error:', e);
+      const { error } = taskId
+        ? await supabase.from('unique_tasks').delete().eq('task_id', taskId)
+        : uniqueId
+          ? await supabase.from('unique_tasks').delete().eq('unique_id', uniqueId)
+          : { error: null };
+      if (error) {
+        throw new Error(error.message || 'Failed to delete task from Supabase.');
       }
     }
 

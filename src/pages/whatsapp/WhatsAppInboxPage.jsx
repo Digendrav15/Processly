@@ -21,10 +21,11 @@ import { X, MessageSquarePlus, Phone, User, Building2 } from 'lucide-react';
 export default function WhatsAppInboxPage() {
   const { user } = useAuth();
   const [chats, setChats] = useState([]);
-  const [selectedChatId, setSelectedChatId] = useState(null);
-  const [isCustomerSidebarOpen, setIsCustomerSidebarOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
-  );
+  const [selectedChatId, setSelectedChatId] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('chat');
+  });
+  const [isCustomerSidebarOpen, setIsCustomerSidebarOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [businessProfile, setBusinessProfile] = useState(null);
 
@@ -38,19 +39,26 @@ export default function WhatsAppInboxPage() {
   const [newChatError, setNewChatError] = useState('');
 
   useEffect(() => {
+    const paramChatId = new URLSearchParams(window.location.search).get('chat');
     const cached = getWhatsAppChats();
     setChats(cached);
-    if (cached.length > 0 && window.innerWidth >= 768) {
+
+    const hasAnyUnread = cached.some((c) => (c.unreadCount || 0) > 0);
+    if (paramChatId) {
+      markChatAsRead(paramChatId);
+    } else if (cached.length > 0 && window.innerWidth >= 768 && !hasAnyUnread) {
       setSelectedChatId(cached[0].id);
-      markChatAsRead(cached[0].id);
     }
 
     initWhatsAppFromSupabase().then(({ chats: syncedChats }) => {
       if (Array.isArray(syncedChats)) {
         setChats(syncedChats);
+        const syncedHasUnread = syncedChats.some((c) => (c.unreadCount || 0) > 0);
         setSelectedChatId((prev) => {
           if (prev && syncedChats.some((c) => c.id === prev)) return prev;
-          return syncedChats.length > 0 && window.innerWidth >= 768 ? syncedChats[0].id : null;
+          return syncedChats.length > 0 && window.innerWidth >= 768 && !syncedHasUnread
+            ? syncedChats[0].id
+            : null;
         });
       }
     });
@@ -73,10 +81,22 @@ export default function WhatsAppInboxPage() {
       }
     }, 5000);
 
+    const handleOpenNewChatEvent = () => setShowNewChatModal(true);
+    const handleSelectChatEvent = (ev) => {
+      const targetId = ev?.detail?.chatId;
+      if (!targetId) return;
+      setSelectedChatId(targetId);
+      markChatAsRead(targetId);
+    };
+
     window.addEventListener('whatsapp_storage_update', handleUpdate);
+    window.addEventListener('wa_open_new_chat', handleOpenNewChatEvent);
+    window.addEventListener('wa_select_chat', handleSelectChatEvent);
     return () => {
       clearInterval(pollInterval);
       window.removeEventListener('whatsapp_storage_update', handleUpdate);
+      window.removeEventListener('wa_open_new_chat', handleOpenNewChatEvent);
+      window.removeEventListener('wa_select_chat', handleSelectChatEvent);
       unsubscribeRealtime();
     };
   }, []);
@@ -138,7 +158,7 @@ export default function WhatsAppInboxPage() {
   const selectedChat = chats.find((c) => c.id === selectedChatId) || null;
 
   return (
-    <div className="h-[calc(100vh-4rem)] max-w-full overflow-hidden flex bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 relative">
+    <div className="h-[calc(100dvh-4rem)] max-w-full overflow-hidden flex bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 relative">
       {/* Column 1: Chat List (Left) */}
       <div
         className={`${
@@ -161,26 +181,31 @@ export default function WhatsAppInboxPage() {
         />
       </div>
 
-      {/* Column 2: Chat Window (Center) */}
+      {/* Column 2: Chat Window (Fullscreen Mobile / Center Desktop) */}
       <div
         className={`${
-          !selectedChatId ? 'hidden md:flex' : 'flex'
-        } flex-1 flex-col h-full min-w-0`}
+          !selectedChatId
+            ? 'hidden md:flex'
+            : 'fixed inset-0 z-40 h-[100dvh] md:static md:z-auto md:h-full flex'
+        } flex-1 flex-col min-w-0`}
       >
         <ChatWindow
+          key={selectedChatId || 'empty'}
           chat={selectedChat}
           allChats={chats}
           currentUser={user}
           onBackMobile={() => setSelectedChatId(null)}
           isSidebarOpen={isCustomerSidebarOpen}
           onToggleSidebar={() => setIsCustomerSidebarOpen(!isCustomerSidebarOpen)}
+          onToggleStatus={(chatId) => toggleChatStatus(chatId)}
         />
       </div>
 
       {/* Column 3: WhatsApp Contact / Group Info Drawer */}
       {selectedChat && isCustomerSidebarOpen && (
-        <div className="absolute inset-y-0 right-0 z-40 lg:static lg:z-auto flex h-full shadow-2xl lg:shadow-none">
+        <div className="fixed inset-0 z-50 lg:static lg:z-auto flex h-full w-full sm:w-auto shadow-2xl lg:shadow-none justify-end bg-black/40 lg:bg-transparent">
           <CustomerInfoSidebar
+            key={selectedChat.id}
             chat={selectedChat}
             allChats={chats}
             isOpen={isCustomerSidebarOpen}

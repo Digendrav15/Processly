@@ -12,16 +12,11 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import {
+  extractTemplatePlaceholders,
   getWhatsAppTemplates,
   syncWhatsAppTemplatesFromMeta,
   uploadWhatsAppMedia
 } from '../../services/whatsappStorageService';
-
-function extractOrderedPlaceholders(text = '') {
-  const matches = [...String(text || '').matchAll(/\{\{(\d+)\}\}/g)];
-  const indices = [...new Set(matches.map((m) => Number(m[1])))].sort((a, b) => a - b);
-  return indices;
-}
 
 export default function TemplatesModal({ isOpen, onClose, onSelectTemplate, customer = null }) {
   const [templates, setTemplates] = useState([]);
@@ -75,7 +70,7 @@ export default function TemplatesModal({ isOpen, onClose, onSelectTemplate, cust
     tpl?.headerType === 'IMAGE' || tpl?.headerType === 'VIDEO' || tpl?.headerType === 'DOCUMENT';
 
   const handleChooseTemplate = (tpl) => {
-    const placeholders = extractOrderedPlaceholders(tpl.text);
+    const placeholders = extractTemplatePlaceholders(tpl.text);
     if (placeholders.length === 0 && !isMediaHeader(tpl)) {
       const fullPreview = [tpl.headerType === 'TEXT' ? tpl.headerText : '', tpl.text]
         .filter(Boolean)
@@ -114,7 +109,7 @@ export default function TemplatesModal({ isOpen, onClose, onSelectTemplate, cust
 
   const renderPreviewText = (tpl, values) => {
     let text = tpl?.text || '';
-    const placeholders = extractOrderedPlaceholders(text);
+    const placeholders = extractTemplatePlaceholders(text);
     placeholders.forEach((num, idx) => {
       const val = values[idx] || `{{${num}}}`;
       text = text.replaceAll(`{{${num}}}`, val);
@@ -229,7 +224,7 @@ export default function TemplatesModal({ isOpen, onClose, onSelectTemplate, cust
               </div>
             )}
 
-            {extractOrderedPlaceholders(selectedTpl.text).length > 0 && (
+            {extractTemplatePlaceholders(selectedTpl.text).length > 0 && (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-600 dark:text-slate-300 uppercase text-[10px]">
@@ -241,7 +236,7 @@ export default function TemplatesModal({ isOpen, onClose, onSelectTemplate, cust
                     </span>
                   )}
                 </div>
-                {extractOrderedPlaceholders(selectedTpl.text).map((num, idx) => (
+                {extractTemplatePlaceholders(selectedTpl.text).map((num, idx) => (
                   <div key={num}>
                     <label className="block text-[10px] font-mono font-bold text-slate-500 mb-1">
                       Parameter &#123;&#123;{num}&#125;&#125;

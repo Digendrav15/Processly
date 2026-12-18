@@ -1,22 +1,51 @@
-import React from 'react';
-import { NavLink, useNavigate, useLocation } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSystem } from '../../context/SystemContext';
+import { getWhatsAppSummary } from '../../services/whatsappStorageService';
+import { taskService } from '../../services/taskService';
+import { hasPagePermission } from '../../utils/permissionUtils';
 import {
   X,
   Building2,
   LayoutDashboard,
   Layers,
-  ChevronRight,
-  CheckCircle2,
-  Sparkles
+  ChevronRight
 } from 'lucide-react';
 
 export function MobileDrawer({ isOpen, onClose }) {
   const { user, isAdmin, isManager } = useAuth();
   const { activeSystemId, switchSystem, systemsList } = useSystem();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const [waUnreadCount, setWaUnreadCount] = useState(
+    () => getWhatsAppSummary().totalUnreadMessages || 0
+  );
+  const [checklistSumCount, setChecklistSumCount] = useState(0);
+
+  useEffect(() => {
+    const syncWa = () => setWaUnreadCount(getWhatsAppSummary().totalUnreadMessages || 0);
+    const syncTasks = async () => {
+      try {
+        const scopedUser = !isAdmin && !isManager ? user : undefined;
+        const canSeeAdminApproval = isAdmin || hasPagePermission(user, '/checklist/admin-approval', 'view');
+        const counts = await taskService.getChecklistModuleCounts({
+          user: scopedUser,
+          includeAdminApproval: canSeeAdminApproval,
+        });
+        setChecklistSumCount(counts.total || 0);
+      } catch {
+        // ignore
+      }
+    };
+    syncTasks();
+    window.addEventListener('whatsapp_storage_update', syncWa);
+    window.addEventListener('task_update', syncTasks);
+    window.addEventListener('otd_storage_update', syncTasks);
+    return () => {
+      window.removeEventListener('whatsapp_storage_update', syncWa);
+      window.removeEventListener('task_update', syncTasks);
+      window.removeEventListener('otd_storage_update', syncTasks);
+    };
+  }, [user, isAdmin, isManager]);
 
   if (!isOpen) return null;
 
@@ -127,14 +156,26 @@ export function MobileDrawer({ isOpen, onClose }) {
                     </div>
                   </div>
 
-                  {isActive ? (
-                    <span className="flex items-center gap-1 text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 shrink-0 bg-indigo-100/60 dark:bg-indigo-900/40 px-2 py-0.5 rounded-full">
-                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400 animate-pulse" />
-                      Active
-                    </span>
-                  ) : (
-                    <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" />
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {sys.id === 'checklist' && checklistSumCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow-xs">
+                        {checklistSumCount}
+                      </span>
+                    )}
+                    {sys.id === 'whatsapp' && waUnreadCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow-xs">
+                        {waUnreadCount}
+                      </span>
+                    )}
+                    {isActive ? (
+                      <span className="flex items-center gap-1 text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 shrink-0 bg-indigo-100/60 dark:bg-indigo-900/40 px-2 py-0.5 rounded-full">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400 animate-pulse" />
+                        Active
+                      </span>
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" />
+                    )}
+                  </div>
                 </button>
               );
             })}

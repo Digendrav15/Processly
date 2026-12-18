@@ -32,172 +32,7 @@ export const ITEM_CATEGORIES = [
 
 export const ITEM_UNITS = ['Pcs', 'Kg', 'Mtr', 'Ltr', 'Box', 'Set', 'Roll', 'Bag'];
 
-// Initial Seed Data with Master Columns:
-// [Item Name, Category, Average Daily Consumption, Lead Time (Days), Safety Factor, MOQ, Max Level]
-const INITIAL_ITEMS = [
-  {
-    id: 'ITEM-1001',
-    code: 'SKU-ALU-ROD-20',
-    name: 'Industrial Aluminum Rod 20mm',
-    category: 'Raw Materials',
-    unit: 'Kg',
-    avgDailyConsumption: 25,
-    leadTimeDays: 10,
-    safetyFactor: 1.2,
-    moq: 200,
-    maxLevel: 1000,
-    currentStock: 480,
-    initialStock: 480,
-    unitPrice: 340,
-    locationRack: 'Shed 2 - Rack B-04',
-    status: 'In Stock',
-    createdAt: '2026-09-10T10:00:00Z',
-    lastUpdated: '2026-10-01T14:20:00Z'
-  },
-  {
-    id: 'ITEM-1002',
-    code: 'SKU-SS-BOLT-M8',
-    name: 'Stainless Steel Hex Bolts M8 x 40mm',
-    category: 'Spare Parts & Consumables',
-    unit: 'Box',
-    avgDailyConsumption: 8,
-    leadTimeDays: 7,
-    safetyFactor: 1.25,
-    moq: 100,
-    maxLevel: 300,
-    currentStock: 45, // ROL = 8 * 7 * 1.25 = 70 -> 45 is LOW STOCK!
-    initialStock: 45,
-    unitPrice: 450,
-    locationRack: 'Main - Bin C-12',
-    status: 'Low Stock',
-    createdAt: '2026-09-12T11:30:00Z',
-    lastUpdated: '2026-10-02T09:15:00Z'
-  },
-  {
-    id: 'ITEM-1003',
-    code: 'SKU-BOX-CORR-L',
-    name: 'Heavy Duty 5-Ply Corrugated Cartons (Large)',
-    category: 'Packaging Materials',
-    unit: 'Pcs',
-    avgDailyConsumption: 60,
-    leadTimeDays: 5,
-    safetyFactor: 1.15,
-    moq: 500,
-    maxLevel: 2500,
-    currentStock: 850,
-    initialStock: 850,
-    unitPrice: 38,
-    locationRack: 'Main - Bay P-01',
-    status: 'In Stock',
-    createdAt: '2026-09-15T09:00:00Z',
-    lastUpdated: '2026-10-01T16:00:00Z'
-  },
-  {
-    id: 'ITEM-1004',
-    code: 'SKU-VALVE-BALL-2IN',
-    name: 'Brass Ball Valve 2-Inch High Pressure',
-    category: 'Finished Goods',
-    unit: 'Pcs',
-    avgDailyConsumption: 5,
-    leadTimeDays: 14,
-    safetyFactor: 1.3,
-    moq: 50,
-    maxLevel: 250,
-    currentStock: 120,
-    initialStock: 120,
-    unitPrice: 1250,
-    locationRack: 'FG - Rack F-08',
-    status: 'In Stock',
-    createdAt: '2026-09-18T14:45:00Z',
-    lastUpdated: '2026-10-02T11:00:00Z'
-  },
-  {
-    id: 'ITEM-1005',
-    code: 'SKU-HYD-OIL-68',
-    name: 'Industrial Hydraulic Oil ISO VG 68 (20L Drum)',
-    category: 'Spare Parts & Consumables',
-    unit: 'Ltr',
-    avgDailyConsumption: 6,
-    leadTimeDays: 8,
-    safetyFactor: 1.25,
-    moq: 40,
-    maxLevel: 200,
-    currentStock: 30, // ROL = 6 * 8 * 1.25 = 60 -> 30 is LOW STOCK!
-    initialStock: 30,
-    unitPrice: 220,
-    locationRack: 'Shed 2 - Drum Yard D-1',
-    status: 'Low Stock',
-    createdAt: '2026-09-20T10:15:00Z',
-    lastUpdated: '2026-10-02T10:30:00Z'
-  },
-  {
-    id: 'ITEM-1006',
-    code: 'SKU-PUMP-SUB-1HP',
-    name: 'Submersible Water Pump 1HP Heavy Cast',
-    category: 'Finished Goods',
-    unit: 'Set',
-    avgDailyConsumption: 2,
-    leadTimeDays: 15,
-    safetyFactor: 1.2,
-    moq: 15,
-    maxLevel: 80,
-    currentStock: 0, // 0 is OUT OF STOCK / CRITICAL!
-    initialStock: 0,
-    unitPrice: 7800,
-    locationRack: 'FG - Floor Area G',
-    status: 'Out of Stock',
-    createdAt: '2026-09-22T13:00:00Z',
-    lastUpdated: '2026-10-01T18:00:00Z'
-  },
-  {
-    id: 'ITEM-1007',
-    code: 'SKU-COPPER-WIRE-4SQ',
-    name: 'Industrial Insulated Copper Wire 4 sq mm',
-    category: 'Raw Materials',
-    unit: 'Roll',
-    avgDailyConsumption: 4,
-    leadTimeDays: 7,
-    safetyFactor: 1.25,
-    moq: 20,
-    maxLevel: 150,
-    currentStock: 65,
-    initialStock: 65,
-    unitPrice: 2150,
-    locationRack: 'Shed 2 - Rack W-02',
-    status: 'In Stock',
-    createdAt: '2026-09-25T15:30:00Z',
-    lastUpdated: '2026-10-02T12:00:00Z'
-  }
-];
-
-const INITIAL_MANUAL_ADJUSTMENTS = [
-  {
-    id: 'ADJ-1001',
-    type: 'INWARD',
-    itemId: 'ITEM-1001',
-    itemName: 'Industrial Aluminum Rod 20mm',
-    quantity: 50,
-    unit: 'Kg',
-    reason: 'Opening Balance Correction',
-    referenceNo: 'PHY-AUDIT-2026-09',
-    remarks: 'Physical stock physical audit matched and adjusted',
-    date: '2026-09-30T10:00:00Z',
-    performedBy: 'Store Manager'
-  },
-  {
-    id: 'ADJ-1002',
-    type: 'OUTWARD',
-    itemId: 'ITEM-1005',
-    itemName: 'Industrial Hydraulic Oil ISO VG 68 (20L Drum)',
-    quantity: 2,
-    unit: 'Ltr',
-    reason: 'Damaged / Scrap',
-    referenceNo: 'SCRAP-LOG-441',
-    remarks: 'Drum seal leaked during shifting. Scrapped.',
-    date: '2026-10-01T15:30:00Z',
-    performedBy: 'Quality Inspector'
-  }
-];
+// No hardcoded dummy inventory items or adjustments; inventory starts empty.
 
 // Helper to get raw data
 export function getInvData(key, defaultValue = []) {
@@ -228,22 +63,22 @@ export function setInvData(key, value) {
   }
 }
 
-// Seed Initial Inventory Data
+// Ensure Inventory starts clean with zero dummy stock items
 export function initInventorySeedData() {
   if (!localStorage.getItem(INV_KEYS.SEEDED)) {
     if (!localStorage.getItem(INV_KEYS.ITEMS)) {
-      setInvData(INV_KEYS.ITEMS, INITIAL_ITEMS);
+      setInvData(INV_KEYS.ITEMS, []);
     }
     if (!localStorage.getItem(INV_KEYS.ADJUSTMENTS)) {
-      setInvData(INV_KEYS.ADJUSTMENTS, INITIAL_MANUAL_ADJUSTMENTS);
+      setInvData(INV_KEYS.ADJUSTMENTS, []);
     }
     if (!localStorage.getItem(INV_KEYS.INDENTS)) {
       setInvData(INV_KEYS.INDENTS, []);
     }
     localStorage.setItem(INV_KEYS.SEEDED, 'true');
-    localStorage.setItem(INV_KEYS.ITEM_COUNTER, '1008');
-    localStorage.setItem(INV_KEYS.ADJ_COUNTER, '1003');
-    localStorage.setItem(INV_KEYS.INDENT_COUNTER, '1001');
+    localStorage.setItem(INV_KEYS.ITEM_COUNTER, '1000');
+    localStorage.setItem(INV_KEYS.ADJ_COUNTER, '1000');
+    localStorage.setItem(INV_KEYS.INDENT_COUNTER, '1000');
   }
 }
 

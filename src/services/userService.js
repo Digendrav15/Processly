@@ -282,8 +282,10 @@ export const userService = {
           console.warn('Supabase users query error:', error);
         }
       } catch (err) {
-        console.warn('Failed to fetch users from Supabase, using local cache:', err);
+        console.warn('Failed to fetch users from Supabase:', err);
       }
+      saveStoredUsers([]);
+      return [];
     }
 
     const stored = getStoredUsers();

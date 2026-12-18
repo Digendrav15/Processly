@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { taskService } from '../../services/taskService';
+import { taskService, isChecklistTodayOrOverdue } from '../../services/taskService';
 import { userService } from '../../services/userService';
+import { formatDateYYYYMMDD } from '../../services/workingCalendarService';
 import { useAuth } from '../../context/AuthContext';
 import { DEPARTMENTS, TASK_PRIORITY } from '../../config/constants';
 import { StatusBadge, PriorityBadge } from '../common/StatusBadge';
@@ -111,11 +112,31 @@ export function TaskListView({
     });
   };
 
-  // Metrics
-  const totalCount = tasks.length;
-  const pendingTasks = useMemo(() => tasks.filter((t) => t.status !== 'Completed'), [tasks]);
+  // Metrics & Filtering
+  // Rule: Checklist Task Page shows ONLY Today and Overdue pending tasks (hiding future dates)
+  const pendingTasks = useMemo(() => {
+    const base = tasks.filter((t) => {
+      if (t.status === 'Completed') return false;
+      if (category === 'checklist') {
+        return isChecklistTodayOrOverdue(t);
+      }
+      return true;
+    });
+
+    return [...base].sort((a, b) => {
+      const da = formatDateYYYYMMDD(a.planned_date || a.due_date) || '9999-99-99';
+      const db = formatDateYYYYMMDD(b.planned_date || b.due_date) || '9999-99-99';
+      return da.localeCompare(db);
+    });
+  }, [tasks, category]);
+
   const historyTasks = useMemo(() => tasks.filter((t) => t.status === 'Completed'), [tasks]);
-  const overdueCount = useMemo(() => tasks.filter((t) => t.status === 'Overdue').length, [tasks]);
+  const totalCount = pendingTasks.length + historyTasks.length;
+  const overdueCount = useMemo(() => pendingTasks.filter((t) => t.status === 'Overdue').length, [pendingTasks]);
+  const todayDueCount = useMemo(() => {
+    const todayYmd = formatDateYYYYMMDD(new Date());
+    return pendingTasks.filter((t) => formatDateYYYYMMDD(t.planned_date || t.due_date) === todayYmd).length;
+  }, [pendingTasks]);
 
   const currentList = statusTab === 'pending' ? pendingTasks : historyTasks;
 
@@ -312,6 +333,19 @@ export function TaskListView({
               </button>
             </div>
           )}
+
+          {/* Page Live Count Pill (shown consistently on Checklist Task & Delegation Task pages) */}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300">
+            <span>{title} Count:</span>
+            <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-black">
+              {pendingTasks.length}
+            </span>
+            {category === 'checklist' && (
+              <span className="text-[10px] font-semibold text-indigo-600/80 dark:text-indigo-300/80 hidden sm:inline">
+                (Today: {todayDueCount} · Overdue: {overdueCount})
+              </span>
+            )}
+          </div>
 
           <div className="relative min-w-[180px] flex-1">
             <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />

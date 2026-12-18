@@ -1,14 +1,29 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { INITIAL_TASKS, INITIAL_CHECKLISTS, INITIAL_HISTORY } from './mockData';
 import { userService } from './userService';
 import { notificationService } from './notificationService';
 import { holidayService } from './holidayService';
-import { workingCalendarService } from './workingCalendarService';
+import { workingCalendarService, formatDateYYYYMMDD, normalizeFrequencyName } from './workingCalendarService';
 import { uniqueTaskService, isDelegationFrequency } from './uniqueTaskService';
+
+export function isChecklistTodayOrOverdue(task) {
+  if (!task) return false;
+  const plannedYmd = formatDateYYYYMMDD(task.planned_date || task.due_date);
+  if (!plannedYmd) return false;
+  const todayYmd = formatDateYYYYMMDD(new Date());
+  return plannedYmd <= todayYmd;
+}
+
+export function notifyTasksUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('task_update'));
+  }
+}
 
 export function mapUniqueTableTask(r, tableType) {
   const isOneTime = isDelegationFrequency(r.frequency) || tableType === 'delegation';
   const type = tableType === 'unique' ? 'unique' : isOneTime ? 'delegation' : 'checklist';
+  const plannedYmd = formatDateYYYYMMDD(r.planned_date || r.end_date);
+  const dueDateIso = plannedYmd ? `${plannedYmd}T12:00:00` : new Date().toISOString();
   return {
     id: r.id ? `db-${tableType}-${r.id}` : `ut-${r.task_id}`,
     original_id: r.id,
@@ -28,9 +43,9 @@ export function mapUniqueTableTask(r, tableType) {
     department_name: r.department || 'Operations',
     priority: r.priority || 'Medium',
     frequency: r.frequency || (isOneTime ? 'One Time' : 'Daily'),
-    start_date: r.start_date || new Date().toISOString().split('T')[0],
+    start_date: formatDateYYYYMMDD(r.start_date) || formatDateYYYYMMDD(new Date()),
     planned_date: r.planned_date || r.end_date,
-    due_date: r.planned_date ? new Date(r.planned_date).toISOString() : (r.end_date ? new Date(r.end_date).toISOString() : new Date().toISOString()),
+    due_date: dueDateIso,
     actual_date: r.actual_date,
     completed_at: r.actual_date,
     time_delay: r.time_delay,
@@ -157,22 +172,25 @@ export const taskService = {
       console.warn('[taskService] Failed to load from unique tables:', err);
     }
 
-    // Merge with any legacy local stored tasks if not present
-    const stored = getStoredTasks();
-    if (stored.length > 0) {
-      const existingCodes = new Set(tasks.map((t) => t.task_code || t.unique_id));
-      for (const st of stored) {
-        if (!existingCodes.has(st.task_code || st.unique_id)) {
-          tasks.push(st);
+    // Merge with local stored tasks ONLY when running offline without Supabase
+    if (!isSupabaseConfigured) {
+      const stored = getStoredTasks();
+      if (stored.length > 0) {
+        const existingCodes = new Set(tasks.map((t) => t.task_code || t.unique_id));
+        for (const st of stored) {
+          if (!existingCodes.has(st.task_code || st.unique_id)) {
+            tasks.push(st);
+          }
         }
       }
     }
 
-    // Auto-overdue status check
-    const now = new Date();
+    // Auto-overdue status check (strictly past calendar dates only; today stays Pending)
+    const todayYmd = formatDateYYYYMMDD(new Date());
     const overdueIds = [];
     tasks = tasks.map((t) => {
-      if ((t.status === 'Pending' || t.status === 'In Progress') && new Date(t.due_date) < now) {
+      const plannedYmd = formatDateYYYYMMDD(t.planned_date || t.due_date);
+      if ((t.status === 'Pending' || t.status === 'In Progress') && plannedYmd && plannedYmd < todayYmd) {
         if (isValidUUID(t.id)) overdueIds.push(t.id);
         return { ...t, status: 'Overdue' };
       }
@@ -357,9 +375,19 @@ export const taskService = {
       const departmentUUID = isValidUUID(formData.department_id) ? formData.department_id : null;
       const checklistUUID = isValidUUID(formData.checklist_id) ? formData.checklist_id : null;
 
-      // Validate Planned Date with Working Day Calendar Engine
-      const rawDueDate = formData.due_date ? new Date(formData.due_date).toISOString() : new Date(Date.now() + 86400000).toISOString();
-      const dateValidation = workingCalendarService.validatePlannedDate(rawDueDate);
+      // Validate Start & Planned Date against 1-Year / Configured Working Day Calendar Engine
+      const normFreq = normalizeFrequencyName(formData.frequency || 'One Time');
+      const startYmd = formatDateYYYYMMDD(formData.start_date || new Date());
+      const startValidation = workingCalendarService.validatePlannedDate(startYmd, normFreq);
+      if (startValidation.isMissing) {
+        workingCalendarService.triggerWorkingDateMissingPopup(startValidation.info);
+        throw new Error(
+          `Working Date Missing: Start date ${startValidation.info.date} (${startValidation.info.dayDDD}, ${startValidation.info.weekNo}) exceeds Working Day Calendar boundary (${startValidation.info.endDate}).`
+        );
+      }
+
+      const rawDueYmd = formatDateYYYYMMDD(formData.due_date || formData.end_date || startYmd);
+      const dateValidation = workingCalendarService.validatePlannedDate(rawDueYmd, normFreq);
 
       if (dateValidation.isMissing) {
         workingCalendarService.triggerWorkingDateMissingPopup(dateValidation.info);
@@ -368,10 +396,11 @@ export const taskService = {
         );
       }
 
-      // Rollover from Week Off (e.g. Sunday) to Next Working Day (Monday)
-      const finalDueDate = dateValidation.wasAdjusted
-        ? new Date(dateValidation.adjustedDate).toISOString()
-        : rawDueDate;
+      // Use resolved working date (Holiday -> -1 day prior; Week Off -> next working day)
+      const finalDueYmd = dateValidation.wasAdjusted && dateValidation.adjustedDate
+        ? dateValidation.adjustedDate
+        : rawDueYmd;
+      const finalDueDate = `${finalDueYmd}T12:00:00`;
 
       const baseTaskData = {
         task_code: taskCode,
@@ -402,31 +431,29 @@ export const taskService = {
 
       let insertedTask = null;
 
-      // 1. SAVE TO unique_tasks TABLE FIRST (User's Core Requirement)
-      let uniqueRecord = null;
-      try {
-        uniqueRecord = await uniqueTaskService.createUniqueTask(
-          {
-            unique_id: taskCode,
-            given_by: currentUser?.full_name || 'Admin',
-            name: doer.name || 'Team Member',
-            department: formData.department_name || 'Operations',
-            description: formData.description || formData.title || '',
-            start_date: formData.start_date || new Date().toISOString().split('T')[0],
-            end_date: finalDueDate ? finalDueDate.split('T')[0] : (formData.start_date || new Date().toISOString().split('T')[0]),
-            frequency: formData.frequency || (isOneTime ? 'One Time' : 'Daily'),
-            reminder_required: Boolean(formData.reminder_enabled ?? true),
-            attachment_enable: Boolean(formData.required_attachment ?? false),
-          },
-          currentUser
-        );
-      } catch (errUnique) {
-        console.warn('[taskService] createUniqueTask warning:', errUnique);
-      }
+      // 1. SAVE TO unique_tasks TABLE FIRST (Routes One Time -> delegation, Recurring/Event -> checklist)
+      const uniqueRecord = await uniqueTaskService.createUniqueTask(
+        {
+          unique_id: taskCode,
+          given_by: currentUser?.full_name || 'Admin',
+          name: doer.name || 'Team Member',
+          department: formData.department_name || 'Operations',
+          priority: formData.priority || 'Medium',
+          description: formData.description || formData.title || '',
+          start_date: startYmd,
+          end_date: rawDueYmd || startYmd,
+          frequency: normFreq,
+          custom_interval_days: formData.custom_interval_days || formData.customIntervalDays || 1,
+          event_name: formData.event_name || formData.eventName || null,
+          reminder_required: Boolean(formData.reminder_enabled ?? true),
+          attachment_enable: Boolean(formData.required_attachment ?? false),
+        },
+        currentUser
+      );
 
       if (uniqueRecord) {
         insertedTask = mapUniqueTableTask(uniqueRecord, isOneTime ? 'delegation' : 'checklist');
-      } else {
+      } else if (!isSupabaseConfigured) {
         insertedTask = {
           id: `task-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
           ...baseTaskData,
@@ -443,19 +470,56 @@ export const taskService = {
         });
       }
 
-      localTasks.unshift(insertedTask);
-      createdTasks.push(insertedTask);
+      if (insertedTask) {
+        localTasks.unshift(insertedTask);
+        createdTasks.push(insertedTask);
 
-      // Trigger realtime notification
-      notificationService.notifyTaskAssigned({
-        doerId: doer.id,
-        taskTitle: insertedTask.title,
-        assignedByName: currentUser?.full_name || 'Administrator',
-      });
+        // Trigger realtime notification
+        notificationService.notifyTaskAssigned({
+          doerId: doer.id,
+          taskTitle: insertedTask.title,
+          assignedByName: currentUser?.full_name || 'Administrator',
+        });
+      }
     }
 
     saveStoredTasks(localTasks);
+    notifyTasksUpdated();
     return createdTasks;
+  },
+
+  /**
+   * Computes consistent counts for the 3 operational pages & parent Checklist & Delegation sum:
+   * - checklistCount: Pending Checklist tasks due Today or Overdue ONLY
+   * - delegationCount: Pending Delegation tasks
+   * - adminApprovalCount: Admin Approval queue rows with status 'Pending Approval'
+   * - total: checklistCount + delegationCount + adminApprovalCount
+   */
+  async getChecklistModuleCounts({ user = undefined, includeAdminApproval = true } = {}) {
+    const [checklistTasks, delegationTasks, adminDonePending] = await Promise.all([
+      this.getTasks({ taskType: 'checklist', user }).catch(() => []),
+      this.getTasks({ taskType: 'delegation', user }).catch(() => []),
+      includeAdminApproval
+        ? uniqueTaskService.getAdminDoneTasks({ adminStatus: 'Pending Approval' }).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    const checklistCount = (checklistTasks || []).filter(
+      (t) => t.status !== 'Completed' && isChecklistTodayOrOverdue(t)
+    ).length;
+
+    const delegationCount = (delegationTasks || []).filter(
+      (t) => t.status !== 'Completed'
+    ).length;
+
+    const adminApprovalCount = includeAdminApproval ? (adminDonePending || []).length : 0;
+
+    return {
+      checklistCount,
+      delegationCount,
+      adminApprovalCount,
+      total: checklistCount + delegationCount + adminApprovalCount,
+    };
   },
 
   // Create single delegation helper
@@ -585,9 +649,11 @@ export const taskService = {
           return formatted;
         } else if (error) {
           console.warn('[taskService] Supabase getChecklists warning:', error.message);
+          return [];
         }
       } catch (err) {
-        console.warn('[taskService] Supabase getChecklists fallback:', err);
+        console.warn('[taskService] Supabase getChecklists failed:', err);
+        return [];
       }
     }
 
@@ -596,16 +662,19 @@ export const taskService = {
 
   async updateTask(taskId, updateData, currentUser) {
     if (updateData.due_date) {
-      const rawDueDate = new Date(updateData.due_date).toISOString();
-      const dateValidation = workingCalendarService.validatePlannedDate(rawDueDate);
+      const rawDueYmd = formatDateYYYYMMDD(updateData.due_date);
+      const dateValidation = workingCalendarService.validatePlannedDate(
+        rawDueYmd,
+        updateData.frequency || 'One Time'
+      );
       if (dateValidation.isMissing) {
         workingCalendarService.triggerWorkingDateMissingPopup(dateValidation.info);
         throw new Error(
           `Working Date Missing: Planned date ${dateValidation.info.date} (${dateValidation.info.dayDDD}, ${dateValidation.info.weekNo}) exceeds Working Day Calendar boundary (${dateValidation.info.endDate}).`
         );
       }
-      if (dateValidation.wasAdjusted) {
-        updateData.due_date = new Date(dateValidation.adjustedDate).toISOString();
+      if (dateValidation.wasAdjusted && dateValidation.adjustedDate) {
+        updateData.due_date = `${dateValidation.adjustedDate}T12:00:00`;
       }
     }
 
@@ -666,9 +735,11 @@ export const taskService = {
         });
       }
 
+      notifyTasksUpdated();
       return updated;
     }
 
+    notifyTasksUpdated();
     return payloadToUpdate;
   },
 
@@ -703,6 +774,7 @@ export const taskService = {
         deletedByName: currentUser?.full_name || 'System User',
       });
     }
+    notifyTasksUpdated();
   },
 
   async updateTaskStatus(taskId, newStatus, payload = {}, currentUser) {
@@ -792,6 +864,7 @@ export const taskService = {
       });
     }
 
+    notifyTasksUpdated();
     return taskIndex !== -1 ? tasks[taskIndex] : updateData;
   },
 

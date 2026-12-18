@@ -48,8 +48,9 @@ export const extensionService = {
           console.warn('[extensionService] Supabase getExtensions warning:', error.message);
         }
       } catch (err) {
-        console.warn('[extensionService] Supabase getExtensions failed, using local store:', err);
+        console.warn('[extensionService] Supabase getExtensions failed:', err);
       }
+      return [];
     }
 
     return getStoredExtensions();
